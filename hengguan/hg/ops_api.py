@@ -1,0 +1,172 @@
+"""Authorized views and commands for audit and operations."""
+from datetime import date
+from typing import Literal
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from . import ops
+from .auth import admin, current_user
+from .db import engine
+
+router = APIRouter(prefix="/api")
+
+
+class AlertRules(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    spike_factor: float = Field(3, ge=1, le=1000)
+    min_requests: int = Field(20, ge=1, le=1_000_000)
+    high_cost_factor: float = Field(3, ge=1, le=1000)
+    min_cost: float = Field(5, gt=0, le=1e9)
+    night_enabled: bool = True
+    night_start: int = Field(0, ge=0, le=23)
+    night_end: int = Field(6, ge=0, le=23)
+    night_hours: int = Field(4, ge=1, le=23)
+
+    def saved_fields(self):
+        # Older clients send the full threshold form without the switch.
+        return self.model_dump(exclude={"night_enabled"} - self.model_fields_set)
+
+    @model_validator(mode="after")
+    def night_range(self):
+        if (self.night_end-self.night_start) % 24 < self.night_hours:
+            raise ValueError("夜间时段的长度必须达到连续小时数")
+        return self
+
+
+class BudgetSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    budget: float = Field(gt=0, le=1e12)
+    email_enabled: bool
+
+
+class Settings(AlertRules, BudgetSettings):
+    pass
+
+
+class Review(BaseModel):
+    reviewed: bool
+    version: int | None = Field(None, ge=1)
+
+
+class Disposition(BaseModel):
+    status: Literal["open", "confirmed", "false_positive"]
+
+
+def target_week(week):
+    if week is None:
+        return ops.last_week()
+    if week.weekday() or week > ops.last_week():
+        raise HTTPException(422, "请选择已完整结束的自然周周一")
+    return week
+
+
+@router.get("/settings")
+def settings(_=Depends(admin)):
+    with engine.connect() as conn:
+        return ops.config(conn)
+
+
+@router.put("/settings")
+def put_settings(data: Settings, _=Depends(admin)):
+    with engine.begin() as conn:
+        return ops.save_config(conn, data.saved_fields())
+
+
+@router.get("/rules", response_model=AlertRules)
+def alert_rules(_=Depends(admin)):
+    with engine.connect() as conn:
+        values=ops.config(conn)
+        return {k:values[k] for k in AlertRules.model_fields}
+
+
+@router.put("/rules", response_model=AlertRules)
+def put_rules(data: AlertRules, _=Depends(admin)):
+    with engine.begin() as conn:
+        values=ops.save_config(conn,data.saved_fields())
+        return {k:values[k] for k in AlertRules.model_fields}
+
+
+@router.put("/settings/budget")
+def put_budget(data: BudgetSettings, _=Depends(admin)):
+    with engine.begin() as conn:
+        ops.save_config(conn,data.model_dump())
+    return data
+
+
+@router.get("/audit")
+def audit(week: date | None = None, user=Depends(current_user)):
+    week = target_week(week)
+    with engine.connect() as conn:
+        return {"week": week.isoformat(), "rows": ops.weekly_rows(conn, user, week)}
+
+
+@router.get("/audit/{emp_no}")
+def audit_detail(emp_no: str, week: date | None = None, user=Depends(current_user)):
+    with engine.connect() as conn:
+        result = ops.weekly_rows(conn, user, target_week(week), emp_no)
+        if not result:
+            raise HTTPException(404, "员工不存在或不在授权范围")
+        return result[0]
+
+
+@router.post("/audit/{emp_no}/generate", status_code=202)
+def generate(emp_no: str, background: BackgroundTasks, week: date | None = None, _=Depends(admin)):
+    week = target_week(week)
+    try:
+        with engine.begin() as conn:
+            ver = ops.enqueue(conn, week, emp_no, manual=True)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except IntegrityError as exc:
+        raise HTTPException(409, "任务已由另一请求排队，请刷新") from exc
+    background.add_task(ops.perform, week, emp_no, ver)
+    return {"status": "generating", "version": ver}
+
+
+@router.post("/audit/{emp_no}/review")
+def review(emp_no: str, data: Review, week: date | None = None, user=Depends(admin)):
+    week = target_week(week)
+    with engine.begin() as conn:
+        key = ops.gen_key(week, emp_no)
+        old = conn.execute(select(ops.weekly).where(key).with_for_update()).mappings().first()
+        if not old:
+            raise HTTPException(409, "请先生成周报")
+        result = ops.weekly_rows(conn, user, week, emp_no)
+        if not result or result[0]["status"] != "generated" or (
+                data.version is not None and result[0]["version"] != data.version):
+            raise HTTPException(409, "证据或版本已变化，请重新打开最新周报")
+        conn.execute(ops.weekly.update().where(key).values(
+            reviewed_by=user["username"] if data.reviewed else None,
+            reviewed_at=ops.now_utc() if data.reviewed else None))
+    return {"reviewed": data.reviewed, "version": old["version"]}
+
+
+@router.get("/alerts")
+def list_alerts(user=Depends(current_user)):
+    with engine.connect() as conn:
+        return {"rows": ops.alert_rows(conn, user), "email_enabled": ops.config(conn)["email_enabled"]}
+
+
+@router.post("/alerts/{alert_id}")
+def set_alert(alert_id: str, data: Disposition, user=Depends(admin)):
+    with engine.begin() as conn:
+        res = conn.execute(ops.alerts.update().where(ops.alerts.c.id == alert_id)
+                           .values(status=data.status, processed_by=user["username"]))
+        if not res.rowcount:
+            raise HTTPException(404, "告警不存在")
+    return {"status": data.status}
+
+
+@router.get("/reports")
+def reports(user=Depends(current_user)):
+    week = ops.last_week()
+    with engine.connect() as conn:
+        result = ops.forecast(conn, user)
+        rows = ops.weekly_rows(conn, user, week)
+        return {**result, "week": week.isoformat(), "reviewed": sum(row["reviewed"] for row in rows),
+                "total": sum(bool(row["questions"]) for row in rows), "rows": rows}

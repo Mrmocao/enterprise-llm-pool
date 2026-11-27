@@ -1,0 +1,81 @@
+from datetime import date,datetime,timedelta
+from decimal import Decimal
+import sqlalchemy as sa
+import pytest
+from hg import analytics as a, rollup, source, identity
+from hg.db import metadata
+
+ADMIN={"role":"admin","studio":""}
+VIEWER={"role":"viewer","studio":"技术组"}
+TODAY=date(2026,11,30)
+
+@pytest.fixture
+def db(tmp_path,monkeypatch):
+    eng=sa.create_engine("sqlite:///"+str(tmp_path/"facts.sqlite"))
+    metadata.create_all(eng)
+    for module in (a,rollup,source,identity):
+        monkeypatch.setattr(module,"engine",eng)
+    with eng.begin() as c:
+        c.execute(identity.employees.insert(),[dict(emp_no=i,name=i,studio=s) for i,s in [("甲","技术组"),("乙",""),("零","")]])
+        c.execute(identity.bindings.insert(),[dict(platform_id=p,kind=k,source_id=i,emp_no=e) for p,k,i,e in
+             [("A","account",1,"甲"),("B","account",1,"乙"),("B","key",1,"甲")]])
+    return eng
+
+def put(c,p,i,k,m,t,when):
+    at=when-timedelta(hours=8)
+    source.upsert(c,source.usage,[dict(platform_id=p,source_id=i,key_id=k,user_id=1,model=m,
+        group_name="组",at=at,tokens=t,cost=Decimal("0.000000000001")*t)])
+    source.change_days(c,p,[at.date()])
+
+def report(c,user=ADMIN):
+    return a.monthly(c,"2026-11",user,TODAY,["A","B"])
+
+def test_month_boundaries_empty_and_unverified(db):
+    with db.begin() as c:
+        for i,dt in enumerate(["2026-10-31T23:59:59","2026-11-01T00:00:00","2026-12-01T00:00:00"],1):
+            put(c,"C",i,1,"X",10*i,datetime.fromisoformat(dt))
+        m=report(c)
+        assert m["tokens"]==m["unknown_tokens"]==20 and m["active"]==0
+        assert m["verified_days"]==0
+        empty=a.monthly(c,"2026-07",ADMIN,TODAY,["C"])
+        assert empty["tokens"]==0 and empty["top_model"]=="暂无用量"
+
+def test_replay_rollup_ownership_filters_import_and_exact_decimal(db):
+    dt=datetime(2026,11,30,3)
+    def seed(c):
+        for p,i,k,m,t in [("A",1,1,"X",100),("A",2,2,"Y",40),("B",1,1,"X",20),("B",2,2,"Y",50)]:
+            put(c,p,i,k,m,t,dt)
+    with db.begin() as c:
+        seed(c)
+        seed(c)
+        m=report(c)
+        assert (m["tokens"],m["top_model"],m["top_tokens"],m["top_percent"],m["active"])==(210,"X",120,57.1,2)
+        assert {p["emp_no"]:p["tokens"] for p in m["employees"]}=={"甲":160,"乙":50,"零":0}
+        assert report(c,VIEWER)["tokens"]==160
+        leaves={p["emp_no"]: [(k["platform_id"], k["key_id"], k["tokens"]) for k in p["keys"]] for p in m["employees"]}
+        assert leaves["甲"]==[("A",1,100),("A",2,40),("B",1,20)]
+        assert leaves["乙"]==[("B",2,50)] and not leaves["零"]
+        assert m["requests"]==4 and not m["unknown_keys"]
+    assert rollup.rebuild()==2
+    with db.begin() as c:
+        assert report(c)["tokens"]==210
+        assert not identity.import_csv(c,"工号,工作室\n乙,技术组\n未知,技术组",True)["applied"]
+        assert c.scalar(sa.select(identity.employees.c.studio).where(identity.employees.c.emp_no=="乙"))==""
+        assert identity.import_csv(c,"工号,工作室\n乙,技术组",True)["applied"]
+        assert report(c)["studios"][0]["tokens"]==210
+        assert sum(r["tokens"] for r in a.window(c,7,VIEWER,"B","",{},TODAY)["keys"])==70
+        assert a.window(c,7,ADMIN,"A","",{},TODAY)["current"]["cost"]==Decimal("0.000000000140")
+        put(c,"B",3,2,"Y",30,dt)
+        m=report(c)
+        assert (m["tokens"],m["top_model"],m["top_percent"])==(240,"X",50.0)
+    rollup.rebuild()
+    with db.connect() as c:
+        assert report(c)["tokens"]==240
+
+def test_related_keys_require_confirmed_account_and_personal_label():
+    from hg.september import related_keys
+    keys=[dict(id=i,user_id=uid,name=n) for i,uid,n in [
+        (1,10,"甲-K0123-ChatGpt"),(2,10,"甲-K0123-DeepSeek"),(3,20,"甲-K0123-DeepSeek"),
+        (4,10,"乙-K0123-Grok"),(5,10,"甲-K0123-ChatGpt-机器人")]]
+    assert related_keys(keys,{"K0123":("甲","A")},{1:"K0123"})=={2:"K0123"}
+

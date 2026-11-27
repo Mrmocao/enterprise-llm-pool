@@ -1,0 +1,19 @@
+# Local configuration and application data
+.env
+.env.*
+!.env.example
+*.sqlite*
+__pycache__/
+.pytest_cache/
+.venv/
+/hengguan/runtime/
+/hengguan/validation/*.json
+/hengguan/validation/*.log
+/hengguan/validation/browser.md
+
+# Workstation tools, source downloads and packaged deliveries
+/.agents/
+/.verification-cache/
+/*.xlsx
+/*.zip
+/衡观交付/*.zip

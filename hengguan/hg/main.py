@@ -1,0 +1,109 @@
+import os
+import time
+from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
+import httpx
+import sqlalchemy as sa
+from fastapi import FastAPI, Depends, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from . import analytics, auth, identity, source_api, ops_api, trends, period_audit, llm_settings
+from .db import engine, metadata, ROOT
+from .recent_indexes import ensure_indexes
+from .moderation import moderate, connection_info, MODEL, API_KEY
+
+migrations = sa.Table("hg_migrations", metadata,sa.Column("version",sa.Integer,primary_key=True),
+                      sa.Column("applied",sa.DateTime,nullable=False))
+
+def migrate():
+    from .source import upsert
+    metadata.create_all(engine)
+    with engine.begin() as c:
+        if not c.execute(sa.select(migrations.c.version).where(migrations.c.version==1)).first():
+            upsert(c,migrations,[dict(version=1,applied=auth.now())])
+    with engine.begin() as c:
+        if not c.scalar(sa.select(migrations.c.version).where(migrations.c.version==2)):
+            if c.dialect.name=="mysql":
+                lock="hg-index-"+engine.url.database[:50]
+                if not c.scalar(sa.text("SELECT GET_LOCK(:key, 600)"),{"key":lock}):
+                    raise RuntimeError("员工用量索引升级正在运行")
+            try:
+                ensure_indexes(c)
+                upsert(c,migrations,[dict(version=2,applied=auth.now())])
+            finally:
+                if c.dialect.name=="mysql":
+                    c.execute(sa.text("SELECT RELEASE_LOCK(:key)"),{"key":lock})
+    if os.getenv("HG_ADMIN_PASSWORD"):
+        auth.save_user(os.getenv("HG_ADMIN_USERNAME","admin"), os.environ["HG_ADMIN_PASSWORD"],"admin")
+
+@asynccontextmanager
+async def lifespan(_):
+    migrate()
+    yield
+
+app=FastAPI(title="锦鲤AI中控台",version="4.5.0",lifespan=lifespan,docs_url=None,redoc_url=None)
+
+@app.middleware("http")
+async def response_policy(request, call_next):
+    # Browser mutations must originate at the authenticated dashboard. The external
+    # moderation endpoint has its own bearer credential and no session dependency.
+    if request.url.path.startswith("/api/") and request.method not in ("GET","HEAD","OPTIONS"):
+        origin=request.headers.get("origin")
+        if origin and urlsplit(origin).netloc != request.headers.get("host"):
+            return JSONResponse({"detail":"请求来源无效"},status_code=403)
+    response=await call_next(request)
+    response.headers["X-Content-Type-Options"]="nosniff"
+    response.headers["X-Frame-Options"]="DENY"
+    response.headers["Referrer-Policy"]="same-origin"
+    if request.url.path.startswith(("/api/","/v1/")):
+        response.headers["Cache-Control"]="no-store"
+    elif request.method in ("GET", "HEAD"):
+        response.headers["Cache-Control"]="no-cache"
+    return response
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(_, exc):
+    # FastAPI's default validation output echoes submitted passwords.
+    return JSONResponse(status_code=422,content={"detail":"参数无效："+"、".join(str(e["loc"][-1]) for e in exc.errors())})
+
+for router in (auth.router,identity.router,analytics.router,source_api.router,ops_api.router,trends.router,period_audit.router,llm_settings.router):
+    app.include_router(router)
+
+app.add_api_route("/v1/moderations",moderate,methods=["POST"])
+app.add_api_route("/connection-info",connection_info,methods=["GET"])
+
+@app.get("/api/simulator")
+def simulator_info(request: Request, _=Depends(auth.admin)):
+    base=os.getenv("SUB2_PUBLIC_BASE_URL") or str(request.base_url).rstrip("/")
+    return {"endpoint":base.rstrip("/")+"/v1/moderations","model":MODEL,"auth":"Bearer · 服务端环境变量 SUB2_MOCK_KEY"}
+
+@app.post("/api/simulator")
+async def simulator(request: Request, _=Depends(auth.admin)):
+    # The default is the actual registered ASGI endpoint. An independently
+    # deployed moderation service may instead be exercised over HTTP.
+    endpoint=os.getenv("HG_SIMULATOR_BASE_URL","").rstrip("/")
+    transport=None if endpoint else httpx.ASGITransport(app=app)
+    started=time.monotonic()
+    try:
+        async with httpx.AsyncClient(transport=transport,base_url=endpoint or "http://internal",timeout=15) as client:
+            resp=await client.post("/v1/moderations",content=request.stream(),headers={"Authorization":"Bearer "+API_KEY,"Content-Type":"application/json"})
+            try:
+                body=resp.json()
+            except ValueError:
+                body={"error":"端点返回了非 JSON 响应"}
+            return {"status":resp.status_code,"elapsed_ms":round((time.monotonic()-started)*1000),"body":body}
+    except httpx.RequestError:
+        raise HTTPException(502,"模拟端点不可达")
+
+@app.get("/health")
+def health():
+    with engine.connect() as c:
+        c.execute(sa.select(1))
+    return {"status":"ok","version":app.version}
+
+app.mount("/",StaticFiles(directory=ROOT/"web",html=True),name="web")
+
+
+
+

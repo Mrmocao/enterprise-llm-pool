@@ -1,0 +1,11 @@
+*
+!hg
+!hg/*.py
+!web
+!web/*
+!skills
+!skills/*
+!skills/employee-work-summary
+!skills/employee-work-summary/*
+!requirements.txt
+

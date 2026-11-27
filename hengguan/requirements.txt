@@ -1,0 +1,11 @@
+fastapi==0.141.1
+uvicorn==0.34.0
+SQLAlchemy==2.0.52
+psycopg[binary]==3.2.13
+PyMySQL==1.2.4
+cryptography==46.0.7
+httpx==0.28.1
+python-dotenv==1.2.2
+tzdata==2026.2
+openpyxl==3.1.5
+PyYAML==6.0.3

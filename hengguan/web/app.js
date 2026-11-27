@@ -1,0 +1,141 @@
+"use strict";
+const managementPages=["platforms","roster","simulator","rules","settings"];
+const views={overview,usage,monthly,users,audit,alerts,reports,platforms,roster,simulator,rules,settings};
+function sideNav(){
+  const group=items=>items.map(key=>'<a class="nav" title="'+pages[key][0]+'" href="#'+key+'" '+(state.page===key?'aria-current="page"':'')+'>'+ic(pages[key][1])+'<span>'+pages[key][0]+'</span></a>').join("");
+  $("#side").innerHTML='<div class="brand"><div class="logo">'+ic("logo",26)+'</div><div><strong>锦鲤AI中控台</strong><small>v'+esc(document.querySelector('meta[name="application-version"]').content)+'</small></div></div><div class="workspace">'+ic("layers",16)+'<span>企业模型池</span></div><nav><div class="navcap">工作台</div>'+group(["overview","usage","monthly","users"])+'<div class="navcap">审计与运营</div>'+group(["audit","alerts","reports"])+(isAdmin()?'<div class="navcap">管理</div>'+group(managementPages):'')+'</nav><div class="bottom"><span class="avatar">'+esc(state.me.username.slice(0,1))+'</span><div><strong>'+esc(state.me.username)+'</strong><small>'+(isAdmin()?"平台管理员":"工作室查看者")+'</small></div></div>';
+  $("#top").innerHTML='<button class="menu" data-action="menu" aria-label="打开导航" aria-controls="side" aria-expanded="false">'+ic("menu")+'</button><span class="muted">工作空间</span><i>/</i><span>'+pages[state.page][0]+'</span><span class="grow"></span><span class="demo"><i class="dot"></i>'+esc(state.me.studio||"企业工作空间")+'</span><a class="bell" href="#alerts" aria-label="查看告警">'+ic("bell")+'</a>'+button("退出","logout","","link");
+}
+async function loadPage(){
+  const p=state.page,seq=++state.seq;
+  resetMonitor();
+  state.data=null;
+  document.body.classList.remove("signedout");
+  if($("#side").classList.contains("open"))setMobileNav(false);
+  sideNav();
+  $("#app").innerHTML=heading("")+panel("正在读取数据",'<div class="sub" role="status">加载中…</div>');
+  const periodParams=new URLSearchParams({period:state.auditPeriod});
+  if(state.auditPeriod==="day" && state.auditDay)periodParams.set("start_day",state.auditDay);
+  const path=["overview","usage","users","monthly"].includes(p)?"dashboard?"+query(p==="monthly"):(p==="audit"?(state.auditPeriod==="last"?"audit":state.auditPeriod==="history"?archivePath():"activity?"+periodParams):p);
+  try{
+    const data=p==="settings" ? await Promise.all([api(path),api("settings/llm")]).then(([budget,llm])=>({...budget,llm})) : await api(path);
+    if(seq!==state.seq||!state.me)return;
+    state.data=data;render();
+  }catch(err){
+    if(seq!==state.seq||!state.me)return;
+    $("#app").innerHTML=heading("")+panel("无法读取页面",'<p class="error">'+esc(err.message)+'</p>'+button("重试","retry"));
+  }
+}
+function render(){
+  if(state.data){
+    $("#app").innerHTML=views[state.page]();
+    loadMonitor();
+  }
+}
+function showLogin(){
+  state.seq++;
+  if($("#dialog").open)$("#dialog").close();
+  document.body.classList.add("signedout");$("#side").innerHTML="";$("#top").innerHTML="";
+  $("#app").innerHTML='<div class="entry"><form class="panel" data-form="login"><div class="brand"><div class="logo">'+ic("logo",26)+'</div><div><strong>锦鲤AI中控台</strong></div></div><h1>登录工作空间</h1>'+field("用户名",input("username","","text",'required autocomplete="username"'))+field("密码",input("password","","password",'required autocomplete="current-password"'))+'<p class="error form-error" role="alert"></p><button class="btn primary">登录</button></form></div>';
+}
+function route(){
+  let p=location.hash.slice(1)||"overview";if(!Object.hasOwn(pages,p))p="overview";
+  if(state.me&&!isAdmin()&&managementPages.includes(p)){location.replace("#overview");return;}
+  if($("#dialog").open)$("#dialog").close();
+  state.page=p;if(state.me)loadPage();
+}
+function formError(err,form){
+  const box=form.querySelector(".form-error");if(box)box.textContent=err.message;else notice(err.message);
+}
+document.addEventListener("click",async e=>{
+  const t=e.target.closest("[data-action]");if(!t||t.disabled)return;
+  const a=t.dataset.action,v=t.dataset.value;
+  t.disabled=true;
+  try{
+    if(a==="logout"){await api("logout","POST",{});state.me=null;state.data=null;showLogin();return;}
+    if(a==="menu"){setMobileNav(true);return;}
+    if(a==="retry"){await loadPage();return;}
+    if(monitorAction(a,v,t))return;
+    if(analyticsAction(a,v))return;
+    if(await opsAction(a,v,t))return;
+    await adminAction(a,v);
+  } catch(err){notice(err.message);}finally{t.disabled=false;}
+});
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape" && $("#side").classList.contains("open")){
+    setMobileNav(false);
+    return;
+  }
+  if((e.key==="Enter"||e.key===" ")&&e.target.matches('svg [role="button"]')){
+    e.preventDefault();e.target.dispatchEvent(new MouseEvent("click",{bubbles:true}));
+  }
+});
+document.addEventListener("change",async e=>{
+  const t=e.target;
+  try{
+    if(["days","platform_id","studio","month"].includes(t.name)&&!t.closest("form")){
+      state[t.name]=t.value;state.monthStudio=null;await loadPage();
+    }else if(t.name==="auditDay"){ if(t.reportValidity()){state.auditDay=t.value;await loadPage();} }
+    else if(t.name==="monitorDay"){ if(t.value && t.validity.valid){monitor.day=t.value;loadMonitor();} }
+    else if(t.name==="monitorMetric"){monitor.metric=t.value;plotMonitor();}
+    else if(t.name==="sort"){state.sort=t.value;$("#tree").innerHTML=treeHtml();}
+    else if(t.name==="sample")setSample(t.value);
+    else if(t.name==="file"&&t.closest('[data-form="roster"]')){state.importCsv=null;$("#roster-preview").innerHTML="";$("#apply-roster").disabled=true;}
+    else if(t.name==="sourceIndex")updateBinding(t.form);
+  }catch(err){notice(err.message);}
+});
+document.addEventListener("input",e=>{
+  if(e.target.form?.dataset.form==="rules")updateRuleChanges(e.target.form);
+  if(e.target.name==="auditSearch"){auditSearch=e.target.value;$("#audit-people").innerHTML=activityRows(state.data.rows);return;}
+  if(e.target.name==="search"){state.search=e.target.value;$("#tree").innerHTML=treeHtml();}
+});
+function updateRuleChanges(form){
+  const dirty=Array.from(form.querySelectorAll("input")).some(input=>
+    input.type==="checkbox"?input.checked!==input.defaultChecked:input.value!==input.defaultValue);
+  form.querySelector("[data-changes]").textContent=dirty?"有未保存的修改":"";
+  form.querySelector('[type="reset"]').hidden=!dirty;
+}
+document.addEventListener("reset",e=>{
+  if(e.target.dataset.form==="rules")requestAnimationFrame(()=>{
+    updateRuleChanges(e.target);
+    e.target.querySelector(".form-error").textContent="";
+    e.target.querySelector(".primary").focus();
+  });
+});
+document.addEventListener("submit",async e=>{
+  e.preventDefault();const form=e.target,submit=e.submitter;if(submit?.disabled||form.getAttribute("aria-busy")==="true")return;
+  form.setAttribute("aria-busy","true");
+  const errorBox=form.querySelector(".form-error");
+  if(errorBox)errorBox.textContent="";
+  if(submit)submit.setAttribute("aria-busy","true");
+  if(submit)submit.disabled=true;
+  try{
+    if(form.dataset.form==="login"){
+      state.me=await api("login","POST",Object.fromEntries(new FormData(form)));route();return;
+    }
+    if(form.dataset.form==="sourceDay")form.dataset.mode=submit?.value;
+    if(["llmSkill","llmConfig"].includes(form.dataset.form)){await submitLlmForm(form,submit?.value);return;}
+    await submitForm(form);
+  }catch(err){formError(err,form);}finally{
+    form.removeAttribute("aria-busy");
+    if(submit){submit.disabled=false;submit.removeAttribute("aria-busy");}
+  }
+});
+$("#close").innerHTML=ic("x");$("#close").onclick=()=>$("#dialog").close();
+function setMobileNav(open){
+  const menu=$('[data-action="menu"]');
+  $("#side").classList.toggle("open",open);
+  menu?.setAttribute("aria-expanded",String(open));
+  $(".shell").inert=open;
+  if(open)$("#side .nav[aria-current]")?.focus();
+  else menu?.focus();
+}
+$("#shade").onclick=()=>setMobileNav(false);
+$("#side").addEventListener("click",e=>{
+  if(e.target.closest("a") && $("#side").classList.contains("open"))setMobileNav(false);
+});
+matchMedia("(max-width:690px)").addEventListener("change",()=>{
+  if($("#side").classList.contains("open"))setMobileNav(false);
+});
+window.addEventListener("hashchange",route);
+(async()=>{try{state.me=await api("me");route();}catch{showLogin();}})();

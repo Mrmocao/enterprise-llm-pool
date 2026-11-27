@@ -1,0 +1,55 @@
+# 锦鲤 AI 中控台架构
+
+系统有两套独立部署的应用。Sub2API 接受模型请求，执行网关策略，记录用户、Key、模型用量和审计事件。中控台消费这些记录，用自有名册和归属关系生成运营报表。已有兼容的 Sub2API 实例可以直接作为来源接入。
+
+```mermaid
+flowchart LR
+    Client[模型客户端] --> Gateway[Sub2API 网关]
+    Gateway --> Upstream[上游模型服务]
+    Gateway --> PG[(来源 PostgreSQL)]
+    Gateway --> Redis[(网关 Redis)]
+    Browser[运营人员浏览器] --> Web[FastAPI 与静态页面]
+    Web -->|查询、配置、人工操作| DB[(中控台 MySQL)]
+    Web -->|测试连接、手动采集及对账| PG
+    Worker[采集与调度 worker] -->|只读事务| PG
+    Worker -->|事实、汇总和任务状态| DB
+    Web -->|手动生成| LLM[配置的总结模型]
+    Worker -->|定时生成| LLM
+    Worker -->|开启邮件时| SMTP[SMTP 服务]
+    Gateway -.审核联调.-> Mock[内置或独立的 Moderations 模拟端点]
+```
+
+## 从一次模型调用到月报
+
+1. **源库记录。** 网关将调用写入 PostgreSQL 的 `usage_logs`。中控台读取 `public` 下的 `users`、`api_keys`、`groups` 和 `usage_logs`，按存在的列探测 `prompt_audit_events` 与 `prompt_audit_jobs`。平台连接测试同时报告只读状态和审计表可用性。网关的 Redis 不在中控台的采集路径上。[平台适配器](../hengguan/hg/source.py)
+2. **增量采集。** worker 遍历启用的平台，在 PostgreSQL 的 `REPEATABLE READ, READ ONLY` 事务中刷新身份维表，并按源 ID 分批读取。每次用量写入以 `(platform_id, source_id)` 唯一定位，批内同时提交事实、日期修订号和游标。采集租约每批续期，进程中断后从已提交的游标续读。[采集实现](../hengguan/hg/source.py) · [worker 循环](../hengguan/hg/worker.py)
+3. **汇总与对账。** 原始记录按 UTC 存放。worker 按平台和 UTC 日期，将变化日期的 `hg_hourly` 与其版本在同一事务中更新。常规统计可在汇总滞后时读取原始事实；趋势图读取已提交的小时表并显示覆盖状态。每日对账则按北京时间自然日比较源库与本地的请求、Token、金额，并单列审计事件数。[小时汇总](../hengguan/hg/rollup.py) · [趋势查询](../hengguan/hg/trends.py)
+4. **员工归属。** 查询先按平台定位账号与 Key，优先采用显式 Key 绑定，其次采用账号绑定，最后连接员工当前工作室。共享账号下的 Key 可以分别计入不同员工。调整工作室后，历史月报按最新名册重新分组，待归属用量保留用于对账。[归属逻辑](../hengguan/hg/identity.py)
+5. **展示和导出。** `GET /api/dashboard` 返回看板数据，`GET /api/export.csv` 导出筛选范围内的 Key 明细。每笔用量计一次请求，Token 取输入、输出、缓存创建与缓存读取之和，USD 采用 `actual_cost`。月报包含北京时间月初零点，截止下月月初零点。月报内点选工作室只筛选明细，占比分母仍为授权范围内的全月总量。[统计与导出](../hengguan/hg/analytics.py)
+
+## 提示词审计、周期总结与模拟器
+
+| 环节 | 处理方式 | 实现 |
+| --- | --- | --- |
+| 网关请求审计 | Go 协调器接入原有内容审核与独立提示词审计。提示词引擎支持关闭、异步入队及同步判定。PostgreSQL 保存任务和事件，Redis 保存短期载荷。 | [协调器](../sub2api-main/backend/internal/securityaudit/coordinator.go) · [模块装配](../sub2api-main/backend/internal/securityaudit/prompt_module.go) |
+| 中控台提问提取 | 普通审计流读取角色消息或脱敏预览。独立的 SQL 提取流要求已绑定的账号或 Key、已登记的用户名与 Key 名称组合，以及可识别的正文分隔符。筛选在源库完成，入选首段在应用库加密保存。提取规则或所选范围变化后重新建立投影。 | [SQL 提取与范围签名](../hengguan/hg/prompt_extract.py) · [提问查询](../hengguan/hg/prompt_views.py) |
+| 员工日、周、月总结 | 有提问时按证据分组生成，有用量而无提问时采用模型调用统计，两者皆为空时记录无证据。生成器对证据脱敏，按字符预算分批调用配置的模型并验证引用。归档保存输入依据、模型和结果，相同输入指纹可复用已有结果。管理员可开启完整周、月的自动归档。 | [周期任务与归档](../hengguan/hg/period_audit.py) · [生成与引用检查](../hengguan/hg/summary_engine.py) |
+| Moderations 模拟器 | `GET /connection-info` 提供接入信息，`POST /v1/moderations` 校验 Bearer、Content-Type 和输入结构。合法样例的固定结果为 `flagged=false`。它用于联调，实际内容判定由启用的审核引擎负责。 | [内置端点](../hengguan/hg/moderation.py) · [独立服务](../sub2-audit-simulator/app.py) |
+
+## 运行与权限边界
+
+- **Web** 提供同源静态页面及 `/api/` 接口。登录使用 scrypt 校验密码，浏览器持有 12 小时的 HttpOnly 会话 Cookie，应用库存放令牌摘要。管理员可管理来源、身份和运营规则，查看者按工作室读取。TLS 反向代理部署可启用 `HG_SECURE_COOKIE=1`。[应用入口](../hengguan/hg/main.py) · [身份验证](../hengguan/hg/auth.py)
+- **Worker** 每轮完成后等待 60 秒。它采集启用的平台、核对昨日并滚动复查较早日期，每轮最多处理八个待重建的日期分组。运营规则和通知约每 15 分钟处理一次，周期总结使用单独的后台线程。Web 的 `/health` 检查应用库连接；判断数据新鲜度还需看平台水位、对账日期和 worker 日志。[调度入口](../hengguan/hg/worker.py)
+- **存储与密钥** 分开备份。MySQL 中保存来源事实、名册、绑定、归档、会话及运营配置。`HG_SECRET_KEY` 用于解密来源密码、已保存的模型 Key 和已提取的提问正文。配置外部总结模型后，生成任务会将处理后的证据文本发送到该端点。[应用库初始化](../hengguan/hg/db.py) · [模型配置](../hengguan/hg/llm_settings.py)
+
+## 故障定位与恢复
+
+| 现象 | 优先检查 | 恢复动作 |
+| --- | --- | --- |
+| 可以登录，报表数据停在旧日期 | worker 进程、平台启用状态、`hg_progress` 的状态与水位、只读连接测试 | 恢复 worker 或来源连接，观察水位推进，再对账最近完整日 |
+| 历史某天缺失或源端迟到数据未计入 | 平台按日对账结果及源端保留期 | 在平台管理中重放对应日期；首次全量接入或回补中断可重跑同一条 `hg.backfill` 命令 |
+| 平台合计有用量，员工明细少于合计 | 待归属用量、账号绑定及优先级更高的 Key 绑定 | 补齐或纠正身份绑定，重查同一月份和权限范围 |
+| 提问为空或总结失败 | 审计表字段、绑定与所选组合、归档状态、模型连接测试 | 核对后追补提问或重试生成；无提问的用量摘要仅能说明调用情况 |
+| 应用库需整体恢复 | 一致性备份及配套 Fernet 密钥 | 停止 Web 与 worker，把备份还原到新专库，配置原密钥，启动后按平台抽取完整日对账 |
+
+部署参数、账号管理和回补命令见[中控台操作手册](../hengguan/README.md)。v4 原型的预期行为及冻结数据见[原型验收依据](agent-doc-analysis.md)。

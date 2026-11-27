@@ -1,0 +1,217 @@
+import csv
+import io
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Literal
+
+import sqlalchemy as sa
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
+from .auth import current_user
+from .db import engine
+from .identity import employees, ownership
+from .rollup import hour, read_facts
+from .source import platforms, source_keys, source_days, usage
+
+router=APIRouter(prefix="/api")
+CST=timezone(timedelta(hours=8))
+DAY=timedelta(days=1)
+OFFSET=timedelta(hours=8)
+ZERO=Decimal(0)
+
+def midnight(day):
+    return datetime.combine(day, datetime.min.time())-OFFSET
+
+def tally():
+    return {"cost":ZERO,"tokens":0,"requests":0}
+
+def add(total,row):
+    total["cost"]+=row.cost
+    total["tokens"]+=int(row.tokens)
+    total["requests"]+=int(row.requests)
+
+def model_list(collection):
+    return [dict(model=k,**v) for k,v in sorted(collection.items(),key=lambda x:(-x[1]["tokens"],x[0]))]
+
+def query_rows(c,low,high,user,platform_id="",studio="",period=True):
+    f=read_facts(c,low,high)
+    joined,emp,_=ownership(f)
+    dims=[emp.label("emp_no"),employees.c.studio,employees.c.name,f.c.model]
+    if period:
+        joined=joined.outerjoin(source_keys,(source_keys.c.platform_id==f.c.platform_id)&(source_keys.c.source_id==f.c.key_id))
+        dims.extend([hour(c,f.c.at).label("stamp"), f.c.platform_id,f.c.user_id,f.c.key_id,source_keys.c.name.label("key_name"),f.c.group_name])
+    else:
+        dims.extend([f.c.platform_id,f.c.user_id,f.c.key_id])
+    query=sa.select(*dims,sa.func.sum(f.c.requests).label("requests"),sa.func.sum(f.c.tokens).label("tokens"),sa.func.sum(f.c.cost).label("cost")).select_from(joined)
+    if user["role"]!="admin":
+        query=query.where(employees.c.studio==user["studio"])
+    if platform_id:
+        query=query.where(f.c.platform_id==platform_id)
+    if studio:
+        query=query.where(employees.c.studio==("" if studio=="__none__" else studio))
+    return c.execute(query.group_by(*dims))
+
+def window(c,days,user,platform_id,studio,platform_names,today):
+    start=today-(days-1)*DAY
+    prior=start-days*DAY
+    totals=[tally(),tally()]
+    active=[set(),set()]
+    by_day={prior+i*DAY:tally() for i in range(2*days)}
+    day_members=defaultdict(set)
+    day_models=defaultdict(lambda:defaultdict(tally))
+    models=defaultdict(tally)
+    heat=defaultdict(lambda:defaultdict(tally))
+    studios,groups=defaultdict(Decimal),defaultdict(Decimal)
+    leaves, hours={},defaultdict(lambda:defaultdict(tally))
+    for r in query_rows(c,midnight(prior),midnight(today+DAY),user,platform_id,studio):
+        local=datetime.fromisoformat(r.stamp)+OFFSET
+        d=local.date()
+        index=int(d>=start)
+        add(totals[index],r)
+        add(by_day[d],r)
+        add(day_models[d][r.model],r)
+        if r.emp_no:
+            active[index].add(r.emp_no)
+            day_members[d].add(r.emp_no)
+        if not index:
+            continue
+        add(models[r.model],r)
+        add(heat[(d.weekday(),local.hour)][r.model],r)
+        studios[(r.studio or "待分配") if r.emp_no else "未识别账号"]+=r.cost
+        groups[r.group_name or "未分组"]+=r.cost
+        key=(r.emp_no,r.platform_id,r.user_id,r.key_id,r.group_name)
+        if key not in leaves:
+            leaves[key]=dict(emp_no=r.emp_no or "",name=r.name or "未识别账号",studio=r.studio or "",
+                platform_id=r.platform_id,platform_name=platform_names.get(r.platform_id,r.platform_id),
+                user_id=r.user_id,key_id=r.key_id,key_name=r.key_name or f"Key #{r.key_id}",group_name=r.group_name or "",**tally())
+        add(leaves[key],r)
+        add(hours[key][local],r)
+    for key,leaf in leaves.items():
+        leaf["recent_hours"]=[dict(hour=h.strftime("%Y-%m-%d %H:00"),**hours[key][h]) for h in sorted(hours[key],reverse=True)[:5]]
+    def trend(first):
+        return [dict(day=d.isoformat(),active=len(day_members[d]),models=model_list(day_models[d]),**by_day[d])
+                for d in (first+i*DAY for i in range(days))]
+    def rank(values):
+        return [dict(name=k,cost=v) for k,v in sorted(values.items(),key=lambda x:(-x[1],x[0]))]
+    return dict(current=dict(active=len(active[1]),**totals[1]),previous=dict(active=len(active[0]),**totals[0]),
+        trend=trend(start),prior_trend=trend(prior),studio_rank=rank(studios),group_rank=rank(groups), models=model_list(models),
+        heat=[dict(weekday=w,hour=h,requests=sum(x["requests"] for x in values.values()),models=model_list(values))
+              for (w,h),values in heat.items()],keys=list(leaves.values()))
+
+def month_window(month):
+    try:
+        first=date.fromisoformat(month+"-01")
+        end=(first.replace(day=28)+4*DAY).replace(day=1)
+    except (ValueError,OverflowError):
+        raise HTTPException(422,"月份格式应为 YYYY-MM")
+    return first,end
+
+def monthly(c,month,user,today,platform_ids):
+    first,end=month_window(month)
+    member_query=sa.select(employees)
+    if user["role"]!="admin":
+        member_query=member_query.where(employees.c.studio==user["studio"])
+    people={r.emp_no:dict(emp_no=r.emp_no,name=r.name,studio=r.studio,keys=[],**tally()) for r in c.execute(member_query)}
+    total=unknown=0
+    key_totals={}
+    models=defaultdict(int)
+    for r in query_rows(c,midnight(first),midnight(end),user,period=False):
+        tokens=int(r.tokens)
+        total+=tokens
+        models[r.model]+=tokens
+        key=(r.emp_no,r.platform_id,r.user_id,r.key_id)
+        if key not in key_totals:
+            key_totals[key]=dict(platform_id=r.platform_id,user_id=r.user_id,key_id=r.key_id,**tally())
+        add(key_totals[key],r)
+        if r.emp_no:
+            add(people[r.emp_no],r)
+        else:
+            unknown+=tokens
+    # Bind labels only to leaves already selected by the user's permission and month.
+    ids={key_id for _,_,_,key_id in key_totals if key_id is not None}
+    label_query=sa.select(source_keys.c.platform_id,source_keys.c.source_id,source_keys.c.name).where(source_keys.c.source_id.in_(ids))
+    labels={(r.platform_id,r.source_id):r.name for r in c.execute(label_query)}
+    unknown_keys=[]
+    for (owner,pid,uid,kid),leaf in sorted(key_totals.items(),key=lambda item:-item[1]["tokens"]):
+        leaf["key_name"]=labels.get((pid,kid),f"Key #{kid}" if kid is not None else "无 Key ID")
+        (people[owner]["keys"] if owner else unknown_keys).append(leaf)
+    best=min(models,key=lambda m:(-models[m],m)) if total else None
+    best_tokens=models[best] if best else 0
+    groups={}
+    for p in people.values():
+        g=groups.setdefault(p["studio"],dict(studio=p["studio"],tokens=0,active=0))
+        g["active"]+=int(p["requests"]>0)
+        g["tokens"]+=p["tokens"]
+    expected=max(0,(min(end,today+DAY)-first).days)
+    checks=c.execute(sa.select(source_days.c.platform_id,source_days.c.day,source_days.c.matched,source_days.c.checked_at)
+                     .where(source_days.c.day>=first,source_days.c.day<end)).all()
+    checked={(r.platform_id,r.day) for r in checks if r.matched}
+    verified=sum(all((pid,first+i*DAY) in checked for pid in platform_ids) for i in range(expected)) if platform_ids else 0
+    # Report the observed date span AND days reconciled, including zero-traffic days.
+    time_range=sa.select(sa.func.min(usage.c.at),sa.func.max(usage.c.at)).where(usage.c.at>=midnight(first),usage.c.at<midnight(end))
+    if user["role"]!="admin":
+        f,_,_=ownership(usage)
+        time_range=time_range.select_from(f).where(employees.c.studio==user["studio"])
+    early,late=c.execute(time_range).one()
+    span=(f"{(early+OFFSET):%m/%d}–{(late+OFFSET):%m/%d}" if early else "暂无用量记录")
+    coverage=f"{span} · 已核对 {verified}/{expected} 天"
+    if month==today.strftime("%Y-%m"):
+        coverage+=" · 当月进行中"
+    elif verified<expected:
+        coverage+=" · 存在待核对日期"
+    return dict(month=month,coverage=coverage,last_usage=(late+OFFSET).isoformat(timespec="seconds") if late else None,
+        requests=sum(row["requests"] for row in key_totals.values()),unknown_keys=unknown_keys,
+        verified_days=verified,expected_days=expected,tokens=total,active=sum(p["requests"]>0 for p in people.values()),
+        top_model=best or "暂无用量",top_tokens=best_tokens,top_percent=round(best_tokens*100/total,1) if total else 0,
+        unknown_tokens=unknown,studios=sorted(groups.values(),key=lambda x:(-x["tokens"],x["studio"])),
+        employees=sorted(people.values(),key=lambda p:(-p["tokens"],p["emp_no"])))
+
+def list_months(c,user):
+    q=sa.select(sa.func.min(usage.c.at),sa.func.max(usage.c.at))
+    if user["role"]!="admin":
+        j,_,_=ownership(usage)
+        q=q.select_from(j).where(employees.c.studio==user["studio"])
+    lo,hi=c.execute(q).one()
+    months=[]
+    if lo:
+        d=(lo+OFFSET).date().replace(day=1)
+        while d<=(hi+OFFSET).date():
+            months.append(d.strftime("%Y-%m"))
+            d=(d.replace(day=28)+4*DAY).replace(day=1)
+    return list(reversed(months))
+
+@router.get("/dashboard")
+def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:Literal["all","usage","monthly"]="all",user=Depends(current_user)):
+    if days not in (7,14,30):
+        raise HTTPException(422,"周期无效")
+    today=datetime.now(CST).date()
+    with engine.connect() as c:
+        pquery=sa.select(platforms.c.id,platforms.c.name)
+        if user["role"]!="admin":
+            from .identity import bindings
+            pquery=pquery.where(platforms.c.id.in_(sa.select(bindings.c.platform_id).join(employees,bindings.c.emp_no==employees.c.emp_no).where(employees.c.studio==user["studio"])))
+        names=dict(c.execute(pquery).tuples().all())
+        studios=(list(c.execute(sa.select(employees.c.studio).distinct().order_by(employees.c.studio)).scalars()) if user["role"]=="admin" else [user["studio"]])
+        out=dict(platforms=[dict(id=k,name=v) for k,v in names.items()],studios=studios)
+        if section!="monthly":
+            out.update(window(c,days,user,platform_id,studio,names,today))
+        if section!="usage":
+            out["months"]=list_months(c,user)
+            selected=month or next(iter(out["months"]),today.strftime("%Y-%m"))
+            out["monthly"]=monthly(c,selected,user,today,list(names))
+    return out
+
+@router.get("/export.csv")
+def export(days:int=Query(7),platform_id:str="",studio:str="",user=Depends(current_user)):
+    if days not in (7,14,30):
+        raise HTTPException(422,"周期无效")
+    entries=dashboard(days,platform_id,studio,"","usage",user)["keys"]
+    buf=io.StringIO(newline="")
+    writer=csv.writer(buf)
+    writer.writerow(["工号","员工","工作室","平台ID","平台","账号ID","Key ID","Key 名称","分组","请求","Token","费用 USD"])
+    for row in entries:
+        values=[row[k] for k in ("emp_no","name","studio","platform_id","platform_name","user_id","key_id","key_name","group_name","requests","tokens","cost")]
+        writer.writerow(["'"+v if isinstance(v,str) and v.lstrip().startswith(("=","+","-","@")) else v for v in values])
+    return Response("\ufeff"+buf.getvalue(),media_type="text/csv",headers={"Content-Disposition":'attachment; filename="hengguan-keys.csv"'})
+

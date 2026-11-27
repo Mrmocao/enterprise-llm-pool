@@ -1,0 +1,11 @@
+FROM python:3.13-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt && useradd -r -u 10001 hengguan
+COPY hg ./hg
+COPY web ./web
+COPY skills ./skills
+USER hengguan
+EXPOSE 60287
+CMD ["python","-m","uvicorn","hg.main:app","--host","0.0.0.0","--port","60287","--no-access-log"]
+

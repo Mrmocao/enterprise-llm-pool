@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f7f5"><title>衡观 · 企业 AI 使用与审计中心</title><style>
+:root{--ink:#152c29;--muted:#637670;--teal:#007b65;--deep:#104b41;--light:#e3f1eb;--line:#dce5df;--bg:#f5f7f5;--white:#fff;--shadow:0 1px 2px #14352408;--radius:12px;--sans:"Inter","Segoe UI","Microsoft YaHei",sans-serif;--num:"Inter","Segoe UI","Microsoft YaHei",sans-serif;color-scheme:light}*{box-sizing:border-box}body{margin:0;font:14px/1.55 var(--sans);color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}button,input,select{font:inherit;color:inherit}button,select,a{touch-action:manipulation}button,select{cursor:pointer}button{background:none;border:0}button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #149d87;outline-offset:3px}a{color:inherit;text-decoration:none}h1,h2,h3,p{margin:0}h1{font-size:30px;letter-spacing:-1.5px;line-height:1.3}h2{font-size:17px;letter-spacing:-.4px}h3{font-size:15px}small,.muted{color:var(--muted)}.ic{width:18px;height:18px;vertical-align:middle;flex:none}.side{position:fixed;inset:0 auto 0 0;width:203px;display:flex;flex-direction:column;padding:24px 13px 15px;background:#f6f8f5;border-right:1px solid var(--line);z-index:5}.brand{display:flex;align-items:center;gap:10px;padding:0 9px 25px}.logo{display:grid;place-items:center;width:39px;height:39px;border-radius:11px;color:#e2ffef;background:var(--deep)}.brand strong{display:block;font-size:23px;letter-spacing:1px;line-height:1.2}.brand small{font:10px/1.3 var(--num);letter-spacing:1.1px}.workspace{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:10px;font-size:12px;font-weight:600}.workspace .ic{color:var(--teal)}.side nav{padding-top:22px}.navcap{font-size:11px;color:var(--muted);padding:0 12px 8px}.navcap:not(:first-child){margin-top:23px}.nav{height:40px;display:flex;align-items:center;gap:11px;padding:0 12px;border-radius:7px;margin-bottom:3px;color:#405850;font-size:13px}.nav:hover,.link:hover{background:#e9efea}.nav[aria-current]{background:#dceee4;color:#075b46;font-weight:650}.count{margin-left:auto;font:11px/18px var(--num);min-width:19px;text-align:center;background:#fae8d3;color:#874816;border-radius:5px}.bottom{margin-top:auto;border-top:1px solid var(--line);padding:16px 8px 0;display:flex;align-items:center;gap:10px}.avatar{border-radius:9px;display:inline-grid;place-items:center;width:34px;height:34px;background:#deeee3;color:#295d48;font-size:12px;font-weight:650}.bottom small,.person small{display:block;font-size:11px}.shell{margin-left:203px}.top{height:56px;display:flex;align-items:center;gap:12px;padding:0 30px;border-bottom:1px solid var(--line);background:white;font-size:12px}.top i{font-style:normal;color:#aab5ae}.grow{flex:1}.demo{display:inline-flex;align-items:center;gap:7px;color:#476458}.dot{width:7px;height:7px;background:#438d69;border-radius:50%;display:inline-block}.bell,.menu,.close{width:34px;height:34px;display:grid;place-items:center;border-radius:6px}.bell:hover,.close:hover{background:var(--light)}.bell{border-left:1px solid var(--line);border-radius:0;padding-left:14px}.menu{display:none}main{max-width:1700px;margin:auto;padding:26px 30px 48px}.pagehead,.panelhead,.btns,.line,.pair{display:flex;align-items:center;gap:10px}.pagehead,.panelhead,.pair{justify-content:space-between}.pagehead{margin-bottom:21px;flex-wrap:wrap}.sub{font-size:12px;color:var(--muted);margin-top:4px}.btn,select,.seg button,.link,input{border-radius:7px}.btn,select,input{padding:8px 11px;border:1px solid #cfdad2;background:#fff;font-size:12px}.btn{display:inline-flex;gap:7px;align-items:center;justify-content:center}.btn.primary{background:var(--deep);color:white;border-color:var(--deep)}.btn:hover,select:hover{box-shadow:0 1px 5px #13332725}.period{display:inline-flex;align-items:center;gap:4px;border:1px solid #cfdad2;border-radius:7px;background:#fff;padding-left:10px}.period select{border:0;background:transparent}.metrics{display:grid;grid-template-columns:1.18fr repeat(3,1fr);gap:13px;margin-bottom:17px}.metric,.panel{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}.metric{position:relative;padding:16px 18px 12px;overflow:hidden;min-height:128px}.metric.first{background:var(--deep);color:#fff;border-color:var(--deep)}.metric .metricTitle{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:550}.metricTitle .ic{width:16px;height:16px}.metric b{position:relative;z-index:1;display:block;margin:6px 0 5px;font:650 clamp(24px,2.4vw,40px)/1.25 var(--num);letter-spacing:-1.5px}.metric b span{font-size:.52em;letter-spacing:0;font-weight:500}.metric .delta{font-size:10px;color:#546961}.metric.first .delta,.first .metricTitle{color:#c4e3d7}.metric svg.spark{position:absolute;bottom:7px;right:8px;width:30%;height:36px}.cols{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(245px,1fr);gap:16px;margin-bottom:17px}.panel{padding:19px 21px;min-width:0}.panelhead{gap:6px;margin-bottom:14px}.link{color:var(--teal);font-weight:600;font-size:12px;padding:5px 7px}.seg{display:inline-flex;background:#f0f4f0;padding:3px;border-radius:7px}.seg button{font-size:11px;padding:4px 8px;color:var(--muted)}.seg button.on{color:var(--ink);background:white;box-shadow:0 1px 3px #1730221f}.chartNote{display:flex;align-items:center;gap:15px;font-size:11px;color:var(--muted)}.legend{display:inline-block;vertical-align:middle;width:17px;border-top:2px solid var(--teal);margin-right:5px}.legend.prev{border-color:#9aa8a1;border-top-style:dashed}.plot{width:100%;height:197px;margin-top:10px;display:block;overflow:visible}.plot text{font-family:var(--num);fill:#61736a;font-size:10px}.plot .hit{cursor:pointer}.plot .hit:focus{outline:none;stroke:var(--teal)}.chartfoot{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);margin-top:7px;padding-top:10px;color:var(--muted);font-size:11px}.rankrow{display:block;width:100%;text-align:left;padding:7px 0 6px;border-radius:4px}.rankrow:hover{background:#f4f8f5}.rankrow .line{gap:9px}.seq{color:#71867a;font:11px var(--num)}.rankrow strong{font-size:12px;font-weight:550}.rankrow b{margin-left:auto;font:600 13px var(--num)}.track{margin:6px 0 0 24px;background:#eff3ef;height:5px;border-radius:3px;overflow:hidden}.track span{display:block;height:100%;border-radius:3px}.tablepanel{padding:0;overflow:hidden}.tablepanel .panelhead{padding:17px 20px;margin:0}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px}td,th{text-align:left;padding:10px 12px;border-top:1px solid #e9eee8}th{background:#f7f9f7;color:#60766a;font-weight:500;font-size:11px}td:first-child,th:first-child{padding-left:21px}.right{text-align:right}.person{display:inline-flex;gap:9px;align-items:center;text-align:left;padding:0;font-weight:600}.person:hover{text-decoration:underline}.person .avatar{width:29px;height:29px;border-radius:8px}.person small{font-weight:400}.status{display:inline-flex;gap:6px;align-items:center;font-size:11px}.status.warn{color:#955717}.status.warn .dot{background:#bb7a30}.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:15px}.block{margin-bottom:16px}.big{font:650 32px/1.4 var(--num);letter-spacing:-1px}.rowitem{padding:15px 0;border-top:1px solid var(--line)}.titlebtn{font-weight:600;text-align:left;color:var(--deep);padding:0}.titlebtn:hover{text-decoration:underline}.tag{padding:2px 7px;border-radius:5px;background:#eaf2ec;color:#365e49;font-size:11px}.empty{padding:32px 15px;color:var(--muted);text-align:center}.heat{display:grid;grid-template-columns:38px repeat(24,1fr);gap:3px;align-items:center;font-size:10px}.heat button{height:22px;padding:0;border-radius:3px}.heatwrap{overflow:auto}.heat{min-width:590px}.filterchip{margin:0 0 14px}.drawer{border:1px solid var(--line);border-radius:15px;padding:0;width:min(535px,94vw);max-height:86vh;color:var(--ink);box-shadow:0 18px 80px #10332838}.drawer::backdrop{background:#15332852}.drawer header{padding:19px 22px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}.inside{padding:20px 23px}.inside .metrics{grid-template-columns:repeat(2,1fr)}.inside .metric{min-height:90px}.inside .metric b{font-size:22px}.evidence{border-radius:8px;padding:13px;background:#f2f6f2;margin:10px 0;font-size:13px}.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);color:white;background:var(--deep);padding:8px 17px;border-radius:7px;z-index:12}.overlay{display:none}.sideclose{display:none}.budget{height:12px;background:#e7eee8;border-radius:8px;margin:12px 0}.budget span{display:block;height:100%;background:var(--teal);border-radius:8px}.switch{accent-color:var(--teal);width:17px;height:17px}.footer{font-size:11px;color:var(--muted);margin-top:14px}.tag.amber{background:#fff2dd;color:#81500f}
+@media(min-width:1510px){main{padding:34px 40px}.metric{padding:21px}.plot{height:245px}.rankrow{padding:11px 0}.panel{padding:23px}.tablepanel{padding:0}}
+@media(max-width:1150px){.side{width:174px}.shell{margin-left:174px}main{padding:23px 19px}.top{padding:0 20px}.metric{padding:14px 12px}.panel{padding:15px}.tablepanel{padding:0}.cols{grid-template-columns:minmax(0,1.55fr) minmax(220px,1fr)}}
+@media(max-width:890px){.side{width:63px;padding-inline:7px}.brand{padding:0 4px 22px}.brand>div:last-child,.workspace span,.navcap,.nav span,.bottom>div:last-child,.nav .count{display:none}.workspace,.nav{justify-content:center}.bottom{padding-inline:0;justify-content:center}.shell{margin-left:63px}.nav{margin-top:4px}.metric svg.spark{width:25%}}
+@media(max-width:690px){.side{width:218px;transform:translateX(-101%);transition:transform .18s ease-out;padding:20px 13px}.side.open{transform:none}.side.open~.overlay{display:block;position:fixed;inset:0;background:#15332852;z-index:4}.brand>div:last-child,.workspace span,.navcap,.nav span,.bottom>div:last-child,.nav .count{display:block}.sideclose{display:block;margin-left:auto}.nav,.workspace,.bottom{justify-content:flex-start}.shell{margin:0}.menu{display:grid}.top{padding:0 12px;height:49px;gap:8px}main{padding:19px 13px 35px}.cols{grid-template-columns:1fr;gap:12px}.metrics{grid-template-columns:1fr 1fr;gap:9px}.metric{min-height:104px}.metric b{font-size:26px}.pagehead{gap:12px}h1{font-size:25px}.btns{flex-wrap:wrap}.plot{height:186px}.top .ic{width:16px}.panel{padding:15px}.tablepanel{padding:0}.btn,select,.seg button,.link,.close{min-height:36px}.heat button{height:27px}.chartfoot{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+.rankrow .share{width:40px;text-align:right;color:var(--muted);font:11px var(--num)}.rankrow .track{margin-right:0}.pagehead .sub{font-size:13px}.plot{height:208px}.metric.first .spark{width:34%;height:45px}.metric.first{background:linear-gradient(112deg,#103e36,#105345)}.fstrip{display:flex;align-items:center;gap:12px;margin:17px 0;padding:12px 16px;background:#edf4ef;border:1px solid #d9e6dc;border-radius:9px;color:#325744;font-size:12px}.fstrip strong{font-weight:650}.fstrip .link{margin-left:auto;white-space:nowrap}.metric .delta{font-size:11px}@media(max-width:690px){.side:not(.open){visibility:hidden}.fstrip{flex-wrap:wrap}.plot{height:auto;min-height:145px}.fstrip .link{margin:0}.metric .spark{opacity:.75}}.side{overflow-y:auto}.branch{display:inline-flex;align-items:center;gap:9px;font-weight:600;text-align:left;padding:3px 0}.branch small{display:block;color:var(--muted);font-weight:400}.chev{width:12px;color:var(--teal)}.accountLine{background:#f3f7f4}.keyLine{background:#fafcf9}.branch.account{padding-left:23px}.branch.leaf{padding-left:48px;color:var(--teal);font-weight:500}.sourceFields{display:grid;grid-template-columns:1fr 1fr;gap:13px}.sourceFields label{display:grid;gap:5px;color:var(--muted);font-size:12px}.sourceFields input{min-width:0;width:100%}.sourceFields+.sub{margin:15px 0}.previewRows{max-height:40vh;overflow:auto}.btn:disabled{opacity:.48;cursor:not-allowed}.panel .rowitem{flex-wrap:wrap}.btns{flex-wrap:wrap}@media(max-width:500px){.sourceFields{grid-template-columns:1fr}.pagehead .btns{gap:5px}}
+.simContent .grid,.simContent .guidegrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.simContent .grid{margin-bottom:16px}.simContent form label{display:grid;gap:5px;font-size:12px;font-weight:600}.simContent .fields{display:grid;grid-template-columns:1.2fr 1fr;gap:10px;margin-bottom:12px}.simContent input{min-width:0;width:100%}.simContent textarea,.simContent pre{font:13px/1.65 Consolas,'Microsoft YaHei',monospace;background:#f6f8f5;padding:12px;border-radius:7px}.simContent textarea{min-height:150px;width:100%;resize:vertical;border:1px solid var(--line)}.simContent pre{overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;max-height:275px}.simContent #out{min-height:205px}.simContent .actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}.simContent dl{display:grid;grid-template-columns:100px 1fr;margin:0}.simContent dt,.simContent dd{border-top:1px solid var(--line);margin:0;padding:7px 0;overflow-wrap:anywhere}.simContent dt,.simContent .note{color:var(--muted)}.simContent li{margin-bottom:7px}.simContent ol{padding-left:18px}.simContent details{margin-top:12px}.simContent summary{cursor:pointer;font-weight:600}.simContent .status{background:var(--light);padding:3px 8px;border-radius:5px}.simContent .bad{color:#883e19;background:#f9eadc}@media(max-width:800px){.simContent .grid,.simContent .guidegrid{grid-template-columns:1fr}}@media(max-width:480px){.simContent .fields{grid-template-columns:1fr}}
+
+.month-summary{display:flex;align-items:center;gap:36px;margin-bottom:16px;border-left:4px solid var(--teal);flex-wrap:wrap}
+.month-summary div{display:grid;gap:4px}.month-summary small,.month-studio small,.month-staff small{color:var(--muted)}
+.month-summary strong{font:650 clamp(27px,3vw,42px)/1.2 var(--num);color:var(--deep);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.month-summary b{font-size:18px}.month-layout{display:grid;grid-template-columns:minmax(260px,.85fr) minmax(0,1.5fr);align-items:start;gap:16px}
+.month-studio{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;text-align:left;background:white;border:1px solid transparent;border-bottom-color:var(--line);padding:13px 10px;color:var(--ink);cursor:pointer;font:inherit}
+.month-studio span{overflow-wrap:anywhere}.month-studio b,.month-value{font-variant-numeric:tabular-nums}
+.month-studio[aria-pressed=true],.month-studio:hover{background:var(--light)}.month-studio[aria-pressed=true]{border-color:var(--teal);border-radius:6px}
+.month-meter{background:#ecf1ed;height:4px;border-radius:2px;align-self:center;overflow:hidden}.month-meter i{display:block;background:var(--teal);height:100%}.month-studio small{text-align:right}
+.month-staff td:first-child small{display:block}.month-staff td:nth-last-child(-n+2),.month-staff th:nth-last-child(-n+2){text-align:right}.month-staff td:last-child,.month-staff th:last-child{padding-right:20px}.month-scroll{overflow-x:auto}
+.side nav{min-height:0;overflow-y:auto}
+@media(max-width:1050px){.month-layout{grid-template-columns:1fr}}@media(max-width:600px){.month-summary{gap:15px 24px}.month-summary div:first-child{width:100%}.month-staff .panelhead{flex-wrap:wrap}}
+</style></head><body><aside class="side" id="side"></aside><button class="overlay" aria-label="关闭导航" id="shade"></button><div class="shell"><header class="top" id="top"></header><main id="app"></main></div><dialog class="drawer" id="dialog"><header><h2 id="dialogtitle"></h2><button aria-label="关闭详情" class="close" id="close"></button></header><div class="inside" id="inside"></div></dialog><div id="toast" role="status"></div><script>
+const $=s=>document.querySelector(s),fmt=n=>Math.round(n).toLocaleString('en-US'),usd=n=>'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const paths={home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',trend:'M3 18l5-6 4 3 8-10 M15 5h5v5',people:'M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M10 11a4 4 0 1 0 0-8 4 4 0 1 0 0 8 M17 4a4 4 0 0 1 0 7 M20 21v-2a4 4 0 0 0-3-3.9',shield:'M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6z M8 12l3 3 5-6',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 8-3 10h18c0-2-3-3-3-10 M10 21h4',report:'M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h6',settings:'M4 7h8m5 0h3 M4 17h3m5 0h8 M12 4h5v6h-5z M7 14h5v6H7z',layers:'M12 3l9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5',cal:'M4 5h16v16H4z M8 3v4m8-4v4 M4 10h16',download:'M12 3v12m-5-5 5 5 5-5 M4 16v5h16v-5',wallet:'M4 5h15v4H4a2 2 0 0 1 0-4 M3 7v13h18V9H5 M16 13h5v4h-5z',req:'M2 12h5l3-8 4 16 3-8h5',arrow:'M4 12h15m-5-5 5 5-5 5',menu:'M3 6h18M3 12h18M3 18h18',x:'M5 5l14 14M19 5 5 19',logo:'M3 15l5-7 5 6 7-10 M3 21l5-7 5 6 7-10',time:'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M12 6v6l4 2'};
+const ic=(k,w=18)=>`<svg class="ic" style="width:${w}px;height:${w}px" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`;
+const pages={overview:['平台总览','home'],usage:['用量分析','trend'],monthly:['月度报告','cal'],users:['用户与 API Key','people'],audit:['内容审计','shield'],alerts:['异常中心','bell'],reports:['预测与周报','report'],platforms:['平台管理','layers'],roster:['工作室归属','people'],simulator:['Sub2 审计模拟','req'],settings:['系统配置','settings']};
+const studios=['技术支持平台','木图工作室群','数据智能中心','研究室','互动研发组'],groups=['公共','策划','测试','美术'],models=['GPT-5','Claude Sonnet','DeepSeek V3'],names=['林澄','徐一然','沈知远','许言','周亦禾','陈序','叶青','韩栩','宋南','季遥','程安','陆川','苏苒','郑雨','顾佳','姚宁','方舒','蒋云','乔恩','薛宁','黎声','罗琦','周云','贺远'];
+const unmapped='待分配';
+const people=names.map((name,i)=>({i,name,employee:'P'+String(1323+i*13).padStart(5,'0'),group:groups[i%4],model:models[i%3]}));
+function readDemo(key,fallback){
+ try{return JSON.parse(localStorage.getItem('hg-v2-'+key))??fallback}catch{return fallback}
+}
+const mappings=readDemo('roster',Object.fromEntries(people.filter(p=>p.i<20).map(p=>[p.employee,studios[p.i%5]])));
+function applyRoster(){
+ for(const p of people)p.studio=mappings[p.employee]||unmapped;
+}
+applyRoster();
+const platforms=readDemo('platforms',[
+ {id:'main',name:'办公主平台',host:'office.example.invalid',port:5432,db:'sub2api',login:'analytics_ro',secret:'office-readonly',enabled:true},
+ {id:'lab',name:'研发平台',host:'lab.example.invalid',port:5432,db:'sub2api',login:'analytics_ro',secret:'lab-readonly',enabled:true}
+]);
+let platform='',expanded=new Set(),preview=null;
+const platformName=id=>platforms.find(p=>p.id===id)?.name||id;
+const keys=people.flatMap(p=>(p.i%3===0?['main','lab']:[p.i%3===1?'lab':'main']).flatMap(id=>
+ ['交互','批处理',...(p.i%4===0?['测试']:[])].map((purpose,j)=>({
+  owner:p.i,source:id,uid:100+p.i,kid:1000+10*p.i+j,
+  name:p.employee+'-'+(id==='lab'?'研发':'办公')+'-'+purpose,
+  group:groups[(p.i+j)%4],model:models[(p.i+j)%3]
+ }))
+));
+const byOwner=people.map(p=>keys.filter(k=>k.owner===p.i));
+function sourceSelect(){return '<select id="platform" aria-label="来源平台"><option value="">全部平台</option>'+platforms.map(p=>`<option value="${esc(p.id)}" ${platform===p.id?'selected':''}>${esc(p.name)}</option>`).join('')+'</select>'}
+function storeDemo(key,value){localStorage.setItem('hg-v2-'+key,JSON.stringify(value))}
+
+const date=d=>new Date(Date.UTC(2026,10,25+d)).toISOString().slice(0,10),short=d=>date(d).slice(5).replace('-','/'),wd=d=>new Date(date(d)+'T12:00:00Z').getUTCDay();
+const facts=[];for(let d=-59;d<=0;d++){for(const p of people){for(let h=0;h<24;h++){const seed=(p.i*47+(d+60)*31+h*79)%103;if(seed<(h>=8&&h<=20?14:87)||(p.i+(d+62))%11===0)continue;const req=Math.round((5+(24-p.i)*2)*(h>=9&&h<19?1:.12)*(wd(d)%6===0?.42:1)*(.75+seed/125)*(1+.28*Math.sin(d*1.13)+.15*Math.cos(h*.6)));if(!req)continue;const tok=req*(3160+p.i*49+h*15);const owned=byOwner[p.i],key=owned[(h+Math.abs(d)+seed)%owned.length];facts.push({p,key,d,h,req,tok,cost:tok*(.0000048+(p.i%3)*.00000125)})}}}
+let page='overview',days=7,studio='',measure='cost',dimension='studio',search='',sort='cost',af='全部',review={},handled={},budget=32000,mail=true;
+try{const v=JSON.parse(localStorage.getItem('hengguan-demo-v1')||'{}');({review={},handled={},budget=32000,mail=true}=v)}catch{}
+const save=()=>{try{localStorage.setItem('hengguan-demo-v1',JSON.stringify({review,handled,budget,mail}))}catch{}};
+const get=(offset=0)=>facts.filter(f=>f.d<=offset&&f.d>offset-days&&(!studio||f.p.studio===studio)&&(!platform||f.key.source===platform)),sum=(rows,k)=>rows.reduce((t,f)=>t+f[k],0),active=rows=>new Set(rows.map(f=>f.p.i)).size;
+const metrics={cost:'使用金额',tok:'Token 用量',req:'请求数',users:'活跃用户'},measureValue=(n,k)=>k==='cost'?usd(n):k==='tok'?(n/1e6).toFixed(2)+' M':fmt(n);
+const periods=`<label class="period">${ic('cal',15)}<select aria-label="统计周期" id="range">${[7,14,30].map(n=>`<option value="${n}" ${days===n?'selected':''}>近 ${n} 天</option>`).join('')}</select></label>`;
+function selectStudio(){return `<select aria-label="工作室" id="studio"><option value="">全部工作室</option>${[...new Set(people.map(p=>p.studio))].map(x=>`<option ${x===studio?'selected':''}>${esc(x)}</option>`).join('')}</select>`}
+function btn(txt,action,kind='btn'){return `<button class="${kind}" data-act="${action}">${txt}</button>`}
+function sideNav(){let group=n=>n.map(k=>`<a class="nav" href="#${k}" title="${pages[k][0]}" ${page===k?'aria-current="page"':''}>${ic(pages[k][1])}<span>${pages[k][0]}</span>${k==='alerts'?`<small class="count">${3-Object.keys(handled).length}</small>`:''}</a>`).join('');$('#side').innerHTML=`<div class="brand"><div class="logo">${ic('logo',26)}</div><div><strong>衡观</strong><small>Henguan</small></div></div><div class="workspace">${ic('layers',16)}<span>企业模型池</span></div><nav><div class="navcap">工作台</div>${group(['overview','usage','monthly','users'])}<div class="navcap">审计与运营</div>${group(['audit','alerts','reports'])}<div class="navcap">管理</div>${group(['platforms','roster','simulator','settings'])}</nav><div class="bottom"><span class="avatar">管</span><div><strong>平台管理员</strong><small>企业工作空间</small></div></div>`;$('#top').innerHTML=`${btn(ic('menu'),'menu','menu')}<span class="muted">工作空间</span><i>/</i><span>${pages[page][0]}</span><span class="grow"></span><span class="demo"><i class="dot"></i>演示环境</span><button class="bell" data-act="go:alerts" aria-label="查看告警">${ic('bell')}</button>`;$('#top .menu').setAttribute('aria-label','打开导航')}
+function head(sub,controls=''){return `<div class="pagehead"><div><h1>${pages[page][0]}</h1><p class="sub">${sub}</p></div><div class="btns">${controls}</div></div>`}
+function timeline(rs,k){return Array.from({length:days},(_,j)=>{const subset=rs.filter(r=>r.d===rs.end-days+1+j);return k==='users'?active(subset):sum(subset,k)})}
+function series(offset,k){const rows=get(offset);rows.end=offset;return timeline(rows,k)}
+function spark(values,hero){const max=Math.max(...values,1),min=Math.min(...values);let points=values.map((v,i)=>`${i*90/(values.length-1)},${30-(v-min)*23/(max-min||1)}`).join(' ');return `<svg class="spark" viewBox="0 0 92 34" aria-hidden="true"><polyline fill="none" stroke="${hero?'#93ceb4':'#88b19d'}" stroke-width="1.7" points="${points}"/></svg>`}
+function cards(){const now=get(),prior=get(-days);return `<div class="metrics">${Object.keys(metrics).map((k,i)=>{let n=k==='users'?active(now):sum(now,k),prev=k==='users'?active(prior):sum(prior,k),diff=prev?100*(n-prev)/prev:0;let v=k==='tok'?(n/1e6).toFixed(2)+' <span>M</span>':k==='cost'?'<span>$</span>'+usd(n).slice(1):fmt(n);return `<div class="metric ${i===0?'first':''}"><div class="metricTitle">${ic(['wallet','layers','req','people'][i],15)}${metrics[k]}${k==='cost'?' · USD':''}</div><b>${v}</b><div class="delta">较上期　${diff===0?'持平':(diff>0?'+':'')+diff.toFixed(1)+'%'}</div>${spark(series(0,k),!i)}</div>`}).join('')}</div>`}
+function seg(values,selected,action){return `<div class="seg">${Object.entries(values).map(([k,v])=>`<button data-act="${action}:${k}" aria-pressed="${k===selected}" class="${k===selected?'on':''}">${v}</button>`).join('')}</div>`}
+function trend(){const a=series(0,measure),b=series(-days,measure),max=Math.max(...a,...b,1),step=10**Math.floor(Math.log10(max)),top=Math.ceil(max/step*2)*step/2;let H=170,X=i=>49+i*530/(days-1),Y=v=>H-v/top*143;
+function path(arr){return arr.map((v,i)=>{if(!i)return `M${X(i)} ${Y(v)}`;let mid=(X(i)+X(i-1))/2;return `C${mid} ${Y(arr[i-1])} ${mid} ${Y(v)} ${X(i)} ${Y(v)}`}).join(' ')}
+let pk=a.indexOf(Math.max(...a));return `<div class="panel"><div class="panelhead"><h2>用量趋势</h2>${seg({cost:'金额',tok:'Token',req:'请求'},measure,'metric')}</div><div class="chartNote"><span><i class="legend"></i>本期</span><span><i class="legend prev"></i>上期同期</span><span class="grow"></span>${measure==='cost'?'USD':measure==='tok'?'百万 Token':'次'}</div><svg class="plot" viewBox="0 0 602 199" role="group" aria-label="按日用量图，选择日期查看明细"><defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#41ab8e" stop-opacity=".22"/><stop offset="1" stop-color="#41ab8e" stop-opacity=".015"/></linearGradient></defs>${[0,1,2,3].map(i=>{let v=i*top/3;return `<path d="M49 ${Y(v)}H579" stroke="#dce5dd" stroke-dasharray="3 4"/><text x="42" y="${Y(v)+3}" text-anchor="end">${measure==='tok'?(v/1e6).toFixed(0):fmt(v)}</text>`}).join('')}<path d="${path(a)} L579 ${H}H49Z" fill="url(#fill)"/><path d="${path(b)}" fill="none" stroke="#a0aea6" stroke-width="2" stroke-dasharray="5 5"/><path d="${path(a)}" fill="none" stroke="#007e61" stroke-width="3"/>${a.map((v,i)=>`<circle cx="${X(i)}" cy="${Y(v)}" r="${i===pk?5:2.8}" fill="#fff" stroke="#007e61" stroke-width="2"/><circle tabindex="0" role="button" aria-label="${short(i-days+1)} ${measureValue(v,measure)}" class="hit" cx="${X(i)}" cy="${Y(v)}" r="10" fill="transparent" data-act="day:${i-days+1}"><title>${short(i-days+1)} · ${measureValue(v,measure)}</title></circle>${(i%(Math.ceil(days/7))===0 && (i<days-2||i===0))||i===days-1?`<text x="${X(i)}" y="192" text-anchor="middle">${short(i-days+1)}</text>`:''}`).join('')}</svg><div class="chartfoot"><span>日峰值　<strong>${measureValue(a[pk],measure)}</strong> · ${short(pk-days+1)}</span><span>${short(1-days)} — ${short(0)}</span></div></div>`}
+function rankings(){let rows=get(),map=new Map();for(const f of rows){let name=dimension==='group'?f.key.group:f.p.studio;map.set(name,(map.get(name)||0)+f.cost)}let list=[...map].sort((a,b)=>b[1]-a[1]);return `<div class="panel"><div class="panelhead"><h2>费用分布</h2>${seg({studio:'工作室',group:'分组'},dimension,'dim')}</div><p class="chartNote">按使用金额排序 · USD</p>${list.map(([n,v],i)=>`<button class="rankrow" data-act="rank:${esc(n)}"><span class="line"><span class="seq">${String(i+1).padStart(2,'0')}</span><strong>${esc(n)}</strong><b>${usd(v)}</b><span class="share">${(100*v/sum(rows,'cost')).toFixed(1)}%</span></span><div class="track"><span style="width:${100*v/list[0][1]}%;background:${['#227962','#458d74','#68a18a','#89b09c','#a5bdaf'][i]}"></span></div></button>`).join('')}</div>`}
+function nodes(rows){
+ const owners=new Map();
+ for(const f of rows){
+  const k=f.key;
+  if(!owners.has(f.p.i))owners.set(f.p.i,{...f.p,accounts:new Map(),req:0,tok:0,cost:0});
+  const p=owners.get(f.p.i);
+  if(!p.accounts.has(k.source))p.accounts.set(k.source,{source:k.source,uid:k.uid,children:new Map(),req:0,tok:0,cost:0});
+  const acc=p.accounts.get(k.source);
+  if(!acc.children.has(k.kid))acc.children.set(k.kid,{...k,req:0,tok:0,cost:0});
+  for(const obj of [p,acc,acc.children.get(k.kid)]){obj.req+=f.req;obj.tok+=f.tok;obj.cost+=f.cost}
+ }
+ return Array.from(owners.values());
+}
+function ranked(rows){return nodes(rows).filter(p=>!search||[p.name,p.employee,p.studio,...Array.from(p.accounts.values()).flatMap(a=>[platformName(a.source),...Array.from(a.children.values(),k=>k.name)])].some(v=>v.toLowerCase().includes(search.toLowerCase()))).sort((a,b)=>b[sort]-a[sort])}
+function amounts(p){return `<td class="right">${measureValue(p.tok,'tok')}</td><td class="right">${fmt(p.req)}</td><td class="right"><strong>${usd(p.cost)}</strong></td>`}
+function treeRow(p){
+ const id='emp-'+p.i,accounts=[...p.accounts.values()],keyCount=accounts.reduce((n,a)=>n+a.children.size,0);
+ const open=expanded.has(id);
+ let out=`<tr><td><button class="branch" aria-expanded="${open}" data-act="expand:${id}"><span class="chev">${open?'▾':'▸'}</span><span class="avatar">${p.name[0]}</span><span>${p.name}<small>${p.employee}</small></span></button></td><td>${esc(p.studio)}</td><td>${accounts.length} 个账号 · ${keyCount} 把 Key</td>${amounts(p)}<td>${btn('详情','user:'+p.i,'link')}</td></tr>`;
+ if(!open)return out;
+ for(const a of accounts){
+  const aid=id+'-'+a.source,show=expanded.has(aid);
+  out+=`<tr class="accountLine"><td><button class="branch account" aria-expanded="${show}" data-act="expand:${aid}"><span class="chev">${show?'▾':'▸'}</span><span>${esc(platformName(a.source))}<small>账号 ID ${a.uid}</small></span></button></td><td></td><td>${a.children.size} 把 Key</td>${amounts(a)}<td></td></tr>`;
+  if(show)for(const k of a.children.values())out+=`<tr class="keyLine"><td><button class="branch leaf" data-act="key:${a.source}-${k.kid}">↳　${esc(k.name)}</button></td><td></td><td>${k.group} · #${k.kid}</td>${amounts(k)}<td>${btn('明细','key:'+a.source+'-'+k.kid,'link')}</td></tr>`;
+ }
+ return out;
+}
+function hierarchy(){
+ const rows=ranked(get());
+ return `<section class="panel tablepanel"><div class="panelhead"><div><h2>用户用量明细</h2><div class="sub">${rows.length} 位用户 · 点击姓名展开平台账号，再展开查看 Key</div></div><select aria-label="排行指标" id="sort">${['cost','req','tok'].map(k=>`<option value="${k}" ${sort===k?'selected':''}>按${metrics[k]}</option>`).join('')}</select></div><div class="scroll"><table><thead><tr><th>用户 / 平台账号 / Key</th><th>工作室</th><th>账号与 Key</th><th class="right">Token 用量</th><th class="right">请求数</th><th class="right">金额 USD</th><th></th></tr></thead><tbody>${rows.map(treeRow).join('')}</tbody></table>${rows.length?'':'<p class="empty">当前筛选范围没有匹配的用量。</p>'}</div></section>`
+}
+function keyDetail(code){
+ const rows=get().filter(f=>f.key.source+'-'+f.key.kid===code);if(!rows.length)return;
+ const k=rows[0].key;
+ dialog(k.name,`<p>${esc(platformName(k.source))} / 账号 ${k.uid} / Key #${k.kid}</p><p class="sub">${short(1-days)} — ${short(0)}　·　${k.model}　·　${k.group}</p><div class="rowitem"><h3>Key 用量</h3><div class="big">${usd(sum(rows,'cost'))}</div><p>${fmt(sum(rows,'req'))} 次请求　·　${fmt(sum(rows,'tok'))} Token</p></div><h3>最近 5 个活跃小时</h3>${rows.slice(-5).reverse().map(f=>`<div class="pair rowitem"><span>${short(f.d)} ${String(f.h).padStart(2,'0')}:00</span><b>${fmt(f.req)} 次　·　${usd(f.cost)}</b></div>`).join('')}`)
+}
+function downloadRows(filename,rows){
+ const cell=v=>{let s=String(v);if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+ const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+function csv(){let body=[['姓名','工号','工作室','平台','平台账号 ID','Key ID','Key 名称','分组','Token','请求数','金额 USD']];
+ for(const p of ranked(get()))for(const a of p.accounts.values())for(const k of a.children.values())body.push([p.name,p.employee,p.studio,platformName(a.source),a.uid,k.kid,k.name,k.group,k.tok,k.req,k.cost.toFixed(6)]);
+ downloadRows('衡观-用量明细.csv',body);notice('已按 Key 导出当前用户清单')
+}
+
+function table(full=false){if(full)return hierarchy();let rs=ranked(get()),show=full?rs:rs.slice(0,5);return `<div class="panel tablepanel"><div class="panelhead"><div><h2>${full?'用户用量明细':'用户用量排行'}</h2><div class="sub">${full?rs.length+' 位用户':`按${metrics[sort]}排序 · 前 5 位`}</div></div>${full?`<select aria-label="排行指标" id="sort">${['cost','req','tok'].map(k=>`<option value="${k}" ${sort===k?'selected':''}>按${metrics[k]}</option>`).join('')}</select>`:btn('查看全部 '+ic('arrow',14),'go:users','link')}</div><div class="scroll"><table><thead><tr><th>排名</th><th>用户 / 工号</th><th>工作室</th>${full?'<th>分组</th><th>API Key 名称</th>':''}<th class="right">Token 用量</th><th class="right">请求数</th><th class="right">金额 USD</th><th></th></tr></thead><tbody>${show.map((p,i)=>`<tr><td class="seq">${String(i+1).padStart(2,'0')}</td><td><button class="person" data-act="user:${p.i}"><span class="avatar" style="background:${['#dfede5','#eee7db','#e2e9f0','#eee4e9','#e9ecd9'][i%5]}">${p.name[0]}</span><span>${p.name}<small>${p.employee}</small></span></button></td><td>${esc(p.studio)}</td>${full?`<td>${p.group}</td><td>${p.key}</td>`:''}<td class="right">${measureValue(p.tok,'tok')}</td><td class="right">${fmt(p.req)}</td><td class="right"><b>${usd(p.cost)}</b></td><td><button aria-label="查看${p.name}详情" class="link" data-act="user:${p.i}">${ic('arrow',14)}</button></td></tr>`).join('')}</tbody></table>${show.length?'':'<p class="empty">没有匹配的用户，试试其他工号或工作室。</p>'}</div></div>`}
+
+const samples=[
+['留存与付费分析','整理本月新增用户的次日留存，按渠道比较差异。','请把留存差异拆分成渠道结构和渠道内变化。'],
+['运营活动复盘','汇总上周活动各阶段的参与人数，列出流失最大的步骤。','把活动复盘整理成给项目组的三条建议。'],
+['报表自动化','把每日导入的报表合并，并校验缺失的日期。','如何识别同一工单的重复记录，同时保留最后更新时间？'],
+['素材评审','根据界面规范检查这批图标的笔画和尺寸。','整理不同屏幕尺寸下需要重新排版的页面。'],
+['接口质量排查','比较本周接口的延迟分位数，列出变化最大的服务。','把回归测试的失败用例按模块分组。']];
+const alerts=[['小时请求量突增','P1',0,'11/25 14:00','请求数','1,248 次','390 次','连续两个窗口超过同一时段基线的 3 倍。'],['模型调用费用偏高','P1',2,'11/24 16:30','费用','$68.50','$21.40','单小时成本超过近四周同类时段均值的 3 倍。'],['夜间持续调用','P2',5,'11/23 03:00','连续时段','4 小时','1 小时','凌晨连续调用，需结合批处理任务和排班复核。']];
+const week='11/16 — 11/22';
+function subjects(i){const s=samples[i%5];return [s[1],s[2]].map((q,j)=>({q,n:3+(i+j)%5,id:'DEMO-'+(10000+i*21+j)}))}
+function notice(s){let t=$('#toast');t.className='toast';t.textContent=s;clearTimeout(notice.timer);notice.timer=setTimeout(()=>{t.className='';t.textContent=''},2300)}
+function dialog(title,html){$('#dialogtitle').textContent=title;$('#inside').innerHTML=html;$('#close').innerHTML=ic('x');if(!$('#dialog').open)$('#dialog').showModal()}
+function heat(){let rows=get();let buckets=Array.from({length:7},()=>Array(24).fill(0));for(let f of rows)buckets[(wd(f.d)+6)%7][f.h]+=f.req;let peak=Math.max(...buckets.flat());return `<div class="panel block"><div class="panelhead"><h2>一周使用时段</h2><small>请求数 · 北京时间</small></div><div class="heatwrap"><div class="heat"><span></span>${Array.from({length:24},(_,h)=>`<span>${h%3===0?h:''}</span>`).join('')}${buckets.map((hs,i)=>`<span>周${'一二三四五六日'[i]}</span>${hs.map((v,h)=>`<button title="${h}:00 · ${fmt(v)} 次" aria-label="周${'一二三四五六日'[i]} ${h}点 ${fmt(v)}次" data-act="hour:${i}-${h}" style="background:rgba(0,111,80,${.06+.85*v/(peak||1)})"></button>`).join('')}`).join('')}</div></div><div class="footer">颜色越深，请求越集中。选择时段可查看模型分布。</div></div>`}
+function breakdown(rows,key){return `<div>${[...new Set(rows.map(f=>(key==='model'?f.key.model:f.p[key])))].map(n=>[n,rows.filter(f=>(key==='model'?f.key.model:f.p[key])===n)]).sort((a,b)=>sum(b[1],'cost')-sum(a[1],'cost')).map(([n,r])=>`<div class="rowitem pair"><strong>${n}</strong><span>${fmt(sum(r,'req'))} 次　·　${usd(sum(r,'cost'))}</span></div>`).join('')||'<p class="empty">当前范围没有调用。</p>'}</div>`}
+function audit(){let ps=people.slice(0,8).filter(p=>af==='全部'||(review[p.i]?'已复核':'待复核')===af);return head('查看去重后的提问、主题摘要与来源事件。',`<span class="tag">上个完整周　${week}</span>`)+`<div class="panel block"><div class="panelhead"><div><h2>提问复核队列</h2><p class="sub">8 位演示用户 · 16 条去重提问 · 原文已脱敏</p></div>${seg({'全部':'全部','待复核':'待复核','已复核':'已复核'},af,'af')}</div>${ps.map(p=>`<div class="rowitem pair"><div><button class="titlebtn" data-act="evidence:${p.i}">${samples[p.i%5][0]}</button><p class="sub">${p.name}　·　${esc(p.studio)}　·　2 条提问</p></div>${btn(review[p.i]?'已复核 · 查看':'查看证据 '+ic('arrow',13),'evidence:'+p.i,'link')}</div>`).join('')||'<p class="empty">当前没有符合条件的复核记录。</p>'}</div>`}
+function alertsPage(){return head('按规则核对异常窗口、历史基线和处理状态。')+`<div class="panel"><div class="panelhead"><h2>异常事件</h2><small>${3-Object.keys(handled).length} 条待处理</small></div>${alerts.map((a,i)=>`<div class="rowitem pair"><div><span class="tag amber">${a[1]}</span>　<button class="titlebtn" data-act="alert:${i}">${a[0]}</button><div class="sub">${a[3]}　·　${names[a[2]]}　·　${esc(people[a[2]].studio)}</div></div>${btn((handled[i]||'待处理')+'　›','alert:'+i,'link')}</div>`).join('')}</div>`}
+function reports(){let month=facts.filter(f=>f.d>=-24),spent=sum(month,'cost'),last=facts.filter(f=>f.d>=-6),projected=spent+sum(last,'cost')/7*5;return head('月度预算与上个完整周的 AI 工作主题。')+`<div class="cols"><div class="panel"><div class="panelhead"><h2>11 月费用预测</h2><span class="tag">预计月末</span></div><div class="big">${usd(projected)}</div><p class="sub">11/01 至 11/25 已发生 ${usd(spent)}，按近 7 日均值外推剩余 5 天。</p><div class="budget"><span style="width:${Math.min(projected/budget*100,100)}%"></span></div><div class="pair"><small>预计使用预算 ${(projected/budget*100).toFixed(1)}%</small><strong>预算 ${usd(budget)}</strong></div></div><div class="panel"><h2>周报复核进度</h2><div class="big">${Object.keys(review).length} <small>/ 8</small></div><div class="sub">${week} · 已核对摘要证据的用户</div>${btn('打开复核队列 '+ic('arrow',13),'go:audit','link')}</div></div><div class="panel"><h2>用户周总结</h2>${people.slice(0,8).map(p=>`<div class="rowitem pair"><div><b>${p.name} · ${samples[p.i%5][0]}</b><p class="sub">${samples[p.i%5][1]}</p></div>${btn('查看周报','evidence:'+p.i,'link')}</div>`).join('')}</div>`}
+function settings(){return head('这些演示设置保存于当前浏览器。')+`<form id="config" class="panel"><h2>预算与提醒</h2><div class="rowitem pair"><label for="budget">平台月度预算（USD）</label><input id="budget" type="number" step=".01" min="1" max="99999999" value="${budget}" required></div><div class="rowitem pair"><label for="mail">模拟邮件提醒<p class="sub">在异常详情显示提醒状态</p></label><input class="switch" id="mail" type="checkbox" ${mail?'checked':''}></div><div class="rowitem pair"><span>报表时区</span><b>Asia/Shanghai</b></div><button class="btn primary">保存设置</button></form>`}
+
+const monthlyDates = [...new Set(facts.map(f => f.d))].sort((a,b) => a-b).map(date);
+const reportMonths = [...new Set(monthlyDates.map(day => day.slice(0,7)))].reverse();
+let reportMonth = reportMonths[0], reportStudio = '';
+const reportStudioName = name => name === unmapped ? '无工作室' : name;
+const monthTitle = month => month.slice(0,4)+' 年 '+Number(month.slice(5))+' 月';
+
+function monthlyReport(){
+ const dates = monthlyDates.filter(day => day.startsWith(reportMonth+'-'));
+ const first = dates[0], last = dates[dates.length-1];
+ const [year,month] = reportMonth.split('-').map(Number);
+ const monthLength = new Date(Date.UTC(year,month,0)).getUTCDate();
+ const coverage = dates.length === monthLength ? '完整自然月' : '部分月份数据';
+ const members = new Map(people.map(p => [p.employee,{p,tok:0}]));
+ const startOffset = (Date.parse(first)-Date.parse(date(0)))/86400000;
+ const endOffset = (Date.parse(last)-Date.parse(date(0)))/86400000;
+ const modelTokens = new Map();
+ for(const f of facts){
+  if(f.d < startOffset || f.d > endOffset) continue;
+  members.get(f.p.employee).tok += f.tok;
+  const model = f.key.model;
+  modelTokens.set(model,(modelTokens.get(model) || 0) + f.tok);
+ }
+ const ranked = [...members.values()].sort((a,b) => b.tok-a.tok);
+ const grouped = new Map();
+ for(const {p,tok} of ranked){
+  if(!grouped.has(p.studio)) grouped.set(p.studio,{name:p.studio,count:0,tok:0});
+  const group = grouped.get(p.studio);
+  group.count++;
+  group.tok += tok;
+ }
+ const groupsSorted = [...grouped.values()].sort((a,b) => b.tok-a.tok);
+ const total = sum(ranked,'tok'), percent = n => total ? (100*n/total).toFixed(1)+'%' : '0.0%';
+ if(!grouped.has(reportStudio)) reportStudio='';
+ const visible = ranked.filter(row => !reportStudio || row.p.studio===reportStudio);
+ const picker = '<label class="period">'+ic('cal',16)+'<select id="reportMonth" aria-label="报告月份">'+reportMonths.map(m => '<option value="'+m+'" '+(m===reportMonth?'selected':'')+'>'+monthTitle(m)+'</option>').join('')+'</select></label>';
+ const [topModel] = [...modelTokens].sort(([a,x],[b,y]) => y-x || a.localeCompare(b));
+ const modelSummary = topModel && topModel[1] > 0
+  ? `<b>${esc(topModel[0])}</b><small>占本月 Token 的 ${percent(topModel[1])}</small>`
+  : '<b>暂无用量</b>';
+ const summary = `<section class="panel month-summary" aria-label="月度概览"><div><small>月度 Token 总量</small><strong id="monthlyTotal">${fmt(total)}</strong></div><div><small>使用人数</small><b>${ranked.filter(r=>r.tok>0).length} 人</b></div><div id="monthlyTopModel"><small>Token 用量最高的模型</small>${modelSummary}</div><div><small>${coverage} · 北京时间</small><b>${first.slice(5).replace('-','/')} – ${last.slice(5).replace('-','/')}</b></div></section>`;
+ const studioRows = groupsSorted.map(g => `<button type="button" class="month-studio" data-act="reportStudio:${esc(g.name)}" aria-pressed="${reportStudio===g.name}" aria-controls="monthlyMembers"><span>${esc(reportStudioName(g.name))} <small>· ${g.count} 人</small></span><b>${fmt(g.tok)}</b><span class="month-meter"><i style="width:${percent(g.tok)}"></i></span><small>${percent(g.tok)}</small></button>`).join('');
+ const staffRows = visible.map(({p,tok}) => `<tr><td><b>${esc(p.name)}</b><small>${esc(p.employee)}</small></td><td>${esc(reportStudioName(p.studio))}</td><td class="month-value">${fmt(tok)}</td><td class="month-value">${percent(tok)}</td></tr>`).join('');
+ return head('按自然月汇总各平台和 API Key 的用量，同一员工按工号合并。',picker)+summary+
+ `<div class="month-layout"><section class="panel"><div class="panelhead"><h2>工作室用量</h2><small>Token / 全月占比</small></div>${studioRows}<p class="sub">按最新导入的工作室名册归属。</p></section><section class="panel tablepanel month-staff" id="monthlyMembers"><div class="panelhead"><div><h2>员工明细</h2><small>${esc(reportStudioName(reportStudio)||'全部工作室')} · ${visible.length} 人</small></div>${reportStudio?btn('查看全部','reportStudio:','btn'):''}</div><div class="month-scroll"><table><thead><tr><th>员工 / 工号</th><th>工作室</th><th>Token 用量</th><th>全月占比</th></tr></thead><tbody>${staffRows}</tbody></table></div></section></div>`;
+}
+
+function render(){sideNav();let period=periods.replace(/ selected/g,'').replace(`value="${days}"`,`value="${days}" selected`);let toolbar=sourceSelect()+selectStudio()+period+btn(ic('download',14)+' 导出','export','btn primary');let home=page==='overview',elm=$('#app');if(home||page==='usage'){elm.innerHTML=head(home?'企业 AI 资源用量、费用与团队分布。':'按工作室、时间和模型查看资源消耗。',toolbar)+cards()+`<div class="cols">${trend()}${rankings()}</div>`+(home?table()+'<div class="fstrip">'+ic('shield')+'<strong>上周内容审计</strong><span>8 份摘要 · '+Object.keys(review).length+' 份已复核</span>'+btn('进入复核队列　→','go:audit','link')+'</div>':heat()+`<div class="panel"><h2>模型用量</h2>${breakdown(get(),'model')}</div>`)}else if(page==='users'){elm.innerHTML=head('按员工汇总，展开平台账号可查看每把 Key 的用量。',toolbar)+`<div class="tools"><input id="query" type="search" aria-label="搜索用户" placeholder="搜索姓名、工号或 API Key" value="${esc(search)}"></div><div id="list">${table(true)}</div>`}else{elm.innerHTML=({monthly:monthlyReport,audit,alerts:alertsPage,reports,settings,platforms:platformView,roster,simulator:simulatorPage})[page]()}if(page==='simulator'){bindSimulator();return}elm.insertAdjacentHTML('beforeend','<p class="footer">演示数据截至 2026/11/25　·　北京时间</p>')}
+function platformView(){
+ return head('管理各 Sub2API 实例的 PostgreSQL 数据来源。',btn('＋ 添加平台','source:new','btn primary'))+`<section class="panel"><div class="panelhead"><h2>数据库连接</h2><small>${platforms.length} 个平台 · 本地演示</small></div>${platforms.map(p=>`<div class="rowitem pair"><div><strong>${esc(p.name)}</strong>　<span class="tag">${p.enabled?'已启用':'已停用'}</span><p class="sub">${esc(p.login)} @ ${esc(p.host)}:${p.port} / ${esc(p.db)}</p></div><div class="btns">${btn('编辑','source:'+p.id)}${btn(p.enabled?'停用':'启用','enable:'+p.id,'link')}</div></div>`).join('')}<p class="footer">停用后暂停后续采集，历史用量仍可查询。此处仅模拟配置流程。</p></section>`
+}
+function connection(id){
+ const p=platforms.find(x=>x.id===id)||{name:'',host:'',port:5432,db:'sub2api',login:'',secret:''};
+ const field=(k,label,example)=>`<label>${label}<input required name="${k}" maxlength="100" value="${esc(p[k])}" placeholder="${example}" ${k==='port'?'type="number" min="1" max="65535"':''}></label>`;
+ dialog(id==='new'?'添加平台':'编辑平台连接',`<form id="sourceForm" data-id="${id}"><div class="sourceFields">${field('name','平台名称','例如：海外研发平台')}${field('host','PostgreSQL 主机','db.example.internal')}${field('port','端口','5432')}${field('db','数据库名称','sub2api')}${field('login','只读数据库用户','analytics_ro')}${field('secret','凭据引用名称','例如：sub2-reporting')}</div><p class="sub">凭据引用指向服务端密钥配置。原型仅校验输入格式。</p><p id="sourceMsg" role="status"></p><div class="btns">${btn('校验配置','validate')}<button class="btn primary" type="submit">保存平台</button></div></form>`);
+ $('#sourceForm [data-act="validate"]').type='button';
+}
+function validateSource(form){
+ if(!form.reportValidity())return null;
+ const data=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,String(v).trim()]));
+ const id=form.dataset.id,others=platforms.filter(p=>p.id!==id);
+ let error='';
+ if(Object.values(data).some(v=>!v))error='请填写所有连接字段。';
+ else if(!/^[a-z0-9.:[\]_-]+$/i.test(data.host))error='主机字段只填写主机名或 IP。';
+ else if(others.some(p=>p.name===data.name))error='平台名称已存在。';
+ else if(others.some(p=>p.host.toLowerCase()===data.host.toLowerCase()&&+p.port===+data.port&&p.db===data.db))error='这个数据库来源已登记。';
+ $('#sourceMsg').textContent=error||'配置格式通过，网络连通性需在部署后测试。';
+ return error?null:{...data,port:+data.port}
+}
+function roster(){
+ let pending=people.filter(p=>p.studio===unmapped).length;
+ return head('按工号维护员工的工作室归属，报表使用最近确认的名册。',btn('下载名册模板','template')+btn('上传 CSV','pick','btn primary'))+`<input type="file" hidden id="rosterFile" accept=".csv,text/csv"><section class="panel tablepanel"><div class="panelhead"><div><h2>工作室名册</h2><p class="sub">${people.length-pending} 人已分配 · ${pending} 人待分配</p></div></div><div class="scroll"><table><thead><tr><th>员工</th><th>工号</th><th>工作室</th><th>平台账号数</th></tr></thead><tbody>${people.map(p=>`<tr><td>${p.name}</td><td>${p.employee}</td><td>${esc(p.studio)}</td><td>${new Set(byOwner[p.i].map(k=>k.source)).size}</td></tr>`).join('')}</tbody></table></div></section>`
+}
+function parseRosterCSV(text){
+ const rows=[];let row=[],v='',quoted=false,closed=false;
+ text=text.replace(/^\ufeff/,'').replace(/\r\n?/g,'\n');
+ for(let i=0;i<=text.length;i++){
+  const c=text[i];
+  if(quoted){if(c===undefined)throw Error('引号没有闭合');if(c==='"'){if(text[i+1]==='"'){v+='"';i++}else{quoted=false;closed=true}}else v+=c;continue}
+  if(c===','||c==='\n'||c===undefined){row.push(v.trim());v='';closed=false;if(c!==','){if(row.some(Boolean))rows.push(row);row=[]}}
+  else if(!v&&!closed&&c==='"')quoted=true;
+  else if(closed||c==='"')throw Error('字段引号格式有误');else v+=c;
+ }
+ return rows;
+}
+async function readRoster(file){
+ if(!file)return;
+ preview=null;let results=[],error='';
+ try{
+  if(file.size>1048576)throw Error('请选择 1 MB 以内的 UTF-8 CSV。');
+  const [header,...rows]=parseRosterCSV(await file.text());
+  if(header?.join(',')!=='工号,工作室')throw Error('表头应为「工号,工作室」，可先下载模板。');
+  if(!rows.length)throw Error('文件没有数据行。');
+  const seen=new Set(),byID=new Map(people.map(p=>[p.employee,p]));
+  results=rows.map(([id,s,...other],i)=>{
+   let p=byID.get(id),issue='';
+   if(other.length||!s||s===unmapped||s.length>60||/[\r\n]/.test(s))issue='请填写一个有效的工作室';
+   else if(!p)issue='工号无法匹配';
+   else if(seen.has(id))issue='工号重复';
+   seen.add(id);return {id,s,p,issue,line:i+2}
+  });
+  if(results.some(r=>r.issue))error='存在无效行，请修正后重新上传。';
+  else preview=results;
+ }catch(e){error=e.message}
+ dialog('预览工作室归属',`<p>${esc(file.name)}</p><p class="sub">${results.length} 行 · ${results.filter(r=>!r.issue&&r.s!==r.p.studio).length} 项变更。文件以外的员工保留现有归属。</p><div class="previewRows">${results.map(r=>`<div class="rowitem"><b>第 ${r.line} 行 · ${esc(r.id)} ${esc(r.p?.name||'')}</b><p>${r.issue?esc(r.issue):esc(r.p.studio)+' → '+esc(r.s)}</p></div>`).join('')}</div><p role="status">${esc(error)}</p><button class="btn primary" data-act="applyRoster" ${preview?'':'disabled'}>确认导入</button>`);
+}
+function manageAction(a,k){
+ switch(a){
+ case 'reportStudio':reportStudio=k;render();if(k)$('#monthlyMembers').scrollIntoView({block:'nearest'});break;
+ case 'expand':expanded.has(k)?expanded.delete(k):expanded.add(k);$('#list').innerHTML=hierarchy();break;
+ case 'key':keyDetail(k);break;
+ case 'source':connection(k);break;
+ case 'validate':validateSource($('#sourceForm'));break;
+ case 'enable':{const p=platforms.find(x=>x.id===k);p.enabled=!p.enabled;storeDemo('platforms',platforms);render();break}
+ case 'template':downloadRows('工作室归属模板.csv',[['工号','工作室'],...people.filter(p=>p.studio!==unmapped).map(p=>[p.employee,p.studio])]);break;
+ case 'pick':$('#rosterFile').value='';$('#rosterFile').click();break;
+ case 'applyRoster':if(preview){const next={...mappings};preview.forEach(r=>next[r.id]=r.s);storeDemo('roster',next);Object.assign(mappings,next);applyRoster();preview=null;studio='';$('#dialog').close();render();notice('工作室归属已更新')}break;
+ default:return false
+ }
+ return true;
+}
+document.addEventListener('change',e=>{if(e.target.id==='rosterFile')readRoster(e.target.files[0])});
+document.addEventListener('submit',e=>{
+ const form=e.target;if(form.id!=='sourceForm')return;e.preventDefault();const config=validateSource(form);if(!config)return;
+ const existing=platforms.find(p=>p.id===form.dataset.id);
+ if(existing)Object.assign(existing,config);
+ else platforms.push({...config,id:'p'+Date.now().toString(36),enabled:true});
+ storeDemo('platforms',platforms);$('#dialog').close();render();notice('平台配置已保存')
+});
+
+function evidence(i){let p=people[i],s=subjects(i);dialog(p.name+' · AI 使用周报',`<p class="sub">${week}　·　${esc(p.studio)}　·　${review[i]?'已复核':'待复核'}</p><div class="rowitem"><h3>本周主题 · ${samples[i%5][0]}</h3><p>${['围绕新增用户的次日留存，核对各渠道的差异及渠道结构对整体变化的影响。','梳理活动漏斗，定位流失环节并准备项目复盘建议。','合并每日报表，校验日期完整性，并制定重复工单的保留规则。','核对图标尺寸和笔画，整理不同屏幕需要适配的布局。','对比接口延迟，按模块归类回归测试失败用例。'][i%5]}</p></div><h3>去重提问与证据</h3>${s.map(x=>`<div class="evidence">${x.q}<p class="sub">${x.id}　·　审计快照出现 ${x.n} 次</p></div>`).join('')}<p class="sub">示例摘要仅覆盖该周期有证据的提问。</p><br>${btn(review[i]?'撤回复核':'确认已复核','review:'+i,'btn primary')}`)}
+function user(i){let p=people[i],r=get().filter(f=>f.p===p),set=new Set(r.map(f=>f.d));dialog(p.name+' · 用户详情',`<div class="sub">${esc(p.studio)}　/　${p.employee}</div><div class="rowitem"><h3>${short(1-days)} — ${short(0)} 用量</h3><div class="big">${usd(sum(r,'cost'))}</div><p>${fmt(sum(r,'req'))} 次请求　·　${measureValue(sum(r,'tok'),'tok')} Token</p></div><div class="rowitem pair"><span>有调用的天数</span><strong>${set.size} 天</strong></div><div class="rowitem pair"><span>调用模型</span><strong>${[...new Set(r.map(f=>f.key.model))].join("、")}</strong></div>${i<8?btn('查看上周提问与摘要','evidence:'+i,'btn primary'):'<p class="sub">演示集中尚无该用户的审计摘要。</p>'}`)}
+function act(s){let [a,...parts]=s.split(':');let k=parts.join(':');if(manageAction(a,k))return;switch(a){case'menu':$('#side').classList.toggle('open');return;case'go':location.hash=k;return;case'metric':measure=k;break;case'dim':dimension=k;break;case'af':af=k;break;case'export':csv();return;case'user':user(+k);return;case'evidence':evidence(+k);return;case'review':if(review[k])delete review[k];else review[k]=true;save();render();evidence(+k);return;case'alert':{let t=alerts[k];dialog(t[0],`<p class="sub">${t[1]}　·　${t[3]}　·　${names[t[2]]}</p><div class="rowitem pair"><span>观测${t[4]}</span><strong>${t[5]}</strong></div><div class="rowitem pair"><span>参照基线</span><strong>${t[6]}</strong></div><p class="evidence">${t[7]}</p><p class="sub">模拟邮件提醒${mail?'已开启':'已关闭'}　·　${handled[k]||'待处理'}</p><br>${handled[k]?btn('重新打开','reopen:'+k):btn('确认处理','resolve:'+k,'btn primary')+' '+btn('标记误报','ignore:'+k)}`);return}case'resolve':case'ignore':case'reopen':if(a==='reopen')delete handled[k];else handled[k]=a==='resolve'?'已处理':'误报';save();$('#dialog').close();break;case'rank':dialog(k+' · 用量构成',breakdown(get().filter(f=>(dimension==='group'?f.key.group:f.p.studio)===k),'model'));return;case'day':dialog(date(+k)+' · 模型用量',breakdown(get().filter(f=>f.d===+k),'model'));return;case'hour':{let [w,h]=k.split('-').map(Number);dialog(`周${'一二三四五六日'[w]} ${h}:00 · 模型用量`,breakdown(get().filter(f=>(wd(f.d)+6)%7===w&&f.h===h),'model'));return}}render()}
+document.addEventListener('click',e=>{let el=e.target.closest('[data-act]');if(el)act(el.dataset.act)});document.addEventListener('keydown',e=>{if(e.target.classList.contains('hit')&&['Enter',' '].includes(e.key)){e.preventDefault();act(e.target.dataset.act)}});
+document.addEventListener('change',e=>{let el=e.target;if(el.id==='reportMonth')reportMonth=el.value;else if(el.id==='platform')platform=el.value;else if(el.id==='range')days=+el.value;else if(el.id==='studio')studio=el.value;else if(el.id==='sort')sort=el.value;else return;render()});
+document.addEventListener('input',e=>{if(e.target.id==='query'){search=e.target.value;$('#list').innerHTML=table(true)}});
+document.addEventListener('submit',e=>{if(e.target.id==='config'){e.preventDefault();budget=+$('#budget').value;mail=$('#mail').checked;save();notice('演示设置已保存')}});
+$('#shade').onclick=()=>$('#side').classList.remove('open');$('#close').onclick=()=>$('#dialog').close();$('#dialog').setAttribute('aria-labelledby','dialogtitle');
+function simulatorPage(){return head('测试 OpenAI 兼容的内容审计接口，有效输入统一返回模拟通过。')+`<div class="simContent"><div class="grid"><form class="panel" id="test"><div class="panelhead"><h2>模拟请求</h2><select aria-label="输入示例" id="example"><option value="text">单条文本</option><option value="batch">文本批次</option><option value="parts">图文片段</option></select></div>
+<div class="fields"><label>模型名称<input id="model" value="omni-moderation-latest" required></label><label>API Key<input type="password" id="token" autocomplete="off" required></label></div>
+<label>input · JSON<textarea id="input" spellcheck="false" required>"请整理本周的项目进度。"</textarea></label>
+<div class="actions"><small>POST /v1/moderations</small><button class="btn primary" id="send">发送测试请求 →</button></div></form>
+<section class="panel"><div class="panelhead"><h2>接口响应</h2><span class="status" id="status" role="status">等待请求</span></div><pre id="out">发送请求后，这里显示实际响应 JSON。</pre><p class="note" id="meta"></p></section></div>
+<section class="panel guide" id="guide"><div class="panelhead"><h2>接入 Sub2API</h2><small>管理后台 / 内容审计设置</small></div><div class="guidegrid"><dl>
+<dt>引擎</dt><dd>OpenAI</dd><dt>Base URL</dt><dd><code id="base"></code></dd><dt>模型名称</dt><dd><code>omni-moderation-latest</code></dd><dt>API Keys</dt><dd id="guideKey"></dd><dt>HTTP 超时 / 重试</dt><dd>3000 ms / 2 次</dd><dt>采样率 / 代理</dt><dd>联调时 100% / 无代理（内网直连）</dd></dl>
+<div><h3>验证接入</h3><ol><li>从 Sub2API 所在主机或容器访问 Base URL。地址填到端口即可，Sub2API 会自动追加接口路径。</li><li>在 API Keys 输入区填入模拟服务的 Key，点「测试输入区 Key」。测试成功后保存配置。</li><li>选择会调用 API 的审计策略，使用正数分类阈值。Sub2API 的本地关键词规则仍独立生效。</li></ol></div></div>
+<details><summary>查看 curl 调用示例</summary><pre id="curl"></pre></details>
+<details><summary>服务重启与配置</summary><pre>python -m pip install -r requirements.txt
+python app.py --host 0.0.0.0 --port 8765</pre><p class="note">在模块目录运行。SUB2_MOCK_KEY 可设置模拟服务专用 Key，SUB2_PUBLIC_BASE_URL 可指定接入说明中的地址。变更环境变量后重启服务。</p></details>
+</section></div>`}
+function bindSimulator(){
+
+const root=document.querySelector('.simContent');
+const el=id=>root.querySelector('#'+id);
+const apiOrigin='http://'+(location.hostname||'127.0.0.1')+':8765';
+const examples={text:"请整理本周的项目进度。",batch:["汇总本周需求。","生成会议纪要。"],parts:[{type:"text",text:"检查这张示例图。"},{type:"image_url",image_url:{url:"https://example.invalid/demo.png"}}]};
+el('example').onchange=()=>{el('input').value=JSON.stringify(examples[el('example').value],null,2)};
+async function setup(){
+ const info=await (await fetch(apiOrigin+'/connection-info',{cache:'no-store'})).json();
+ const base=info.public_base_url||apiOrigin;
+ el('base').textContent=base;
+ el('guideKey').textContent=info.uses_demo_key?'sub2-demo（模拟专用）':'使用服务端配置的 SUB2_MOCK_KEY';
+ el('token').value=info.uses_demo_key?'sub2-demo':'';
+ el('curl').textContent='curl -X POST "'+base+'/v1/moderations" -H "Authorization: Bearer '+(info.uses_demo_key?'sub2-demo':'<模拟服务 Key>')+'" -H "Content-Type: application/json" --data '+String.fromCharCode(39)+JSON.stringify({model:'omni-moderation-latest',input:'test'})+String.fromCharCode(39);
+}
+setup().catch(()=>{el('base').textContent=apiOrigin;el('guideKey').textContent='无法读取服务参数，请刷新。'});
+el('test').onsubmit=async e=>{
+ e.preventDefault();const status=el('status'),out=el('out'),send=el('send');status.className='status';el('meta').textContent='';
+ let input;try{input=JSON.parse(el('input').value)}catch{status.textContent='输入格式有误';status.classList.add('bad');out.textContent='input 需要有效 JSON。单条文本请加双引号。';return}
+ send.disabled=true;status.textContent='发送中';out.textContent='等待响应…';const start=performance.now();
+ try{
+  const response=await fetch(apiOrigin+'/v1/moderations',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+el('token').value},body:JSON.stringify({model:el('model').value,input}),signal:AbortSignal.timeout(10000)});
+  const data=await response.json();out.textContent=JSON.stringify(data,null,2);
+  status.textContent=response.status+(response.ok?' · 模拟通过':' · 请求失败');status.classList.toggle('bad',!response.ok);
+  el('meta').textContent='往返耗时 '+Math.round(performance.now()-start)+' ms'+(response.ok?'　·　'+data.results.length+' 条结果':'');
+ }catch{status.textContent='调用失败';status.classList.add('bad');out.textContent='请求超时或服务不可达，请检查连接后重试。'}finally{send.disabled=false}
+};
+
+}
+function route(){let k=location.hash.slice(1);page=Object.hasOwn(pages,k)?k:'overview';search='';$('#side').classList.remove('open');if($('#dialog').open)$('#dialog').close();render();window.scrollTo(0,0)}window.addEventListener('hashchange',route);route();
+</script></body></html>
