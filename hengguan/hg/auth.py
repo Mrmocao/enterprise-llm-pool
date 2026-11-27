@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import Table, Column, String, DateTime, Integer, select, delete, insert
 
-from .db import metadata, engine
+from .db import metadata, engine, setup_mode
 
 router = APIRouter()
 users = Table("hg_users", metadata, Column("username", String(80), primary_key=True),
@@ -74,7 +74,7 @@ def login(data: Login, response: Response, request: Request):
     if not valid:
         raise HTTPException(401,"账号或密码错误")
     response.set_cookie(COOKIE,token,max_age=43200,httponly=True,samesite="strict",secure=os.getenv("HG_SECURE_COOKIE")=="1")
-    return {k:user[k] for k in ("username","role","studio")}
+    return {**{k:user[k] for k in ("username","role","studio")}, "setup":setup_mode}
 
 def current_user(request: Request):
     token = request.cookies.get(COOKIE, "")
@@ -92,7 +92,7 @@ def admin(user=Depends(current_user)):
 
 @router.get("/api/me")
 def me(user=Depends(current_user)):
-    return user
+    return {**user, "setup":setup_mode}
 
 @router.post("/api/logout")
 def logout(request: Request,response: Response):

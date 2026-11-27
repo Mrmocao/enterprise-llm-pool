@@ -6,6 +6,7 @@ from cryptography.fernet import Fernet
 
 _testdir=tempfile.TemporaryDirectory(prefix="hengguan-tests-")
 os.environ["HG_DATABASE_URL"]="sqlite:///"+str(Path(_testdir.name)/"app.sqlite")
+os.environ["HG_CONFIG_DIR"]=str(Path(_testdir.name)/"config")
 os.environ["HG_SECRET_KEY"]=Fernet.generate_key().decode()
 os.environ["HG_ADMIN_PASSWORD"]="test-local-password"
 os.environ["SUB2_MOCK_KEY"]="test-local-moderation"

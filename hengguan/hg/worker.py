@@ -66,6 +66,12 @@ def refresh_source(pid, today, last_day, last_review):
 
 
 def run(once=False):
+    from .db import setup_mode
+    if setup_mode:
+        log.info("等待网页配置中控台 MySQL 并重启服务")
+        while not once:
+            time.sleep(60)
+        return
     migrate()
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="summaries") as pool:
         collection_loop(once, pool)

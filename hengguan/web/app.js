@@ -1,6 +1,6 @@
 "use strict";
-const managementPages=["platforms","roster","simulator","rules","settings"];
-const views={overview,usage,monthly,users,audit,alerts,reports,platforms,roster,simulator,rules,settings};
+const managementPages=["platforms","roster","simulator","rules","database","settings"];
+const views={overview,usage,monthly,users,audit,alerts,reports,platforms,roster,simulator,rules,database,settings};
 function sideNav(){
   const group=items=>items.map(key=>'<a class="nav" title="'+pages[key][0]+'" href="#'+key+'" '+(state.page===key?'aria-current="page"':'')+'>'+ic(pages[key][1])+'<span>'+pages[key][0]+'</span></a>').join("");
   $("#side").innerHTML='<div class="brand"><div class="logo">'+ic("logo",26)+'</div><div><strong>锦鲤AI中控台</strong><small>v'+esc(document.querySelector('meta[name="application-version"]').content)+'</small></div></div><div class="workspace">'+ic("layers",16)+'<span>企业模型池</span></div><nav><div class="navcap">工作台</div>'+group(["overview","usage","monthly","users"])+'<div class="navcap">审计与运营</div>'+group(["audit","alerts","reports"])+(isAdmin()?'<div class="navcap">管理</div>'+group(managementPages):'')+'</nav><div class="bottom"><span class="avatar">'+esc(state.me.username.slice(0,1))+'</span><div><strong>'+esc(state.me.username)+'</strong><small>'+(isAdmin()?"平台管理员":"工作室查看者")+'</small></div></div>';
@@ -40,6 +40,7 @@ function showLogin(){
 }
 function route(){
   let p=location.hash.slice(1)||"overview";if(!Object.hasOwn(pages,p))p="overview";
+  if(state.me?.setup && p!=="database"){location.replace("#database");return;}
   if(state.me&&!isAdmin()&&managementPages.includes(p)){location.replace("#overview");return;}
   if($("#dialog").open)$("#dialog").close();
   state.page=p;if(state.me)loadPage();
@@ -114,6 +115,7 @@ document.addEventListener("submit",async e=>{
       state.me=await api("login","POST",Object.fromEntries(new FormData(form)));route();return;
     }
     if(form.dataset.form==="sourceDay")form.dataset.mode=submit?.value;
+    if(form.dataset.form==="database"){await submitDatabase(form,submit?.value);return;}
     if(["llmSkill","llmConfig"].includes(form.dataset.form)){await submitLlmForm(form,submit?.value);return;}
     await submitForm(form);
   }catch(err){formError(err,form);}finally{

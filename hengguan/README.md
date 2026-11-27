@@ -1,4 +1,4 @@
-# 锦鲤AI中控台 v4.5.0
+# 锦鲤AI中控台 v4.6.0
 
 企业大模型池管理台。FastAPI 提供同源管理界面、统计 API 和 Sub2 审核模拟端点。独立 worker 从 PostgreSQL 的只读事务采集到应用专用 MySQL，按北京时间汇总。已在 Windows、Python 3.14、MySQL 5.6.51 和 PostgreSQL 18.7 实测。
 
@@ -14,10 +14,18 @@ Invoke-RestMethod http://127.0.0.1:60287/health
 
 重复启动会检查已有进程。修改配置或升级代码时执行 `.\scripts\stop.ps1`，再执行 `.\scripts\start.ps1`。运行日志和 PID 文件位于 `runtime`。Windows 脚本启动后台进程，机器重启后需再次启动。长期服务部署可使用随包的 Compose 配置及其自动重启策略。
 
+## 管理中控台的 MySQL 连接
+
+进入「管理 → 中控台数据库」，填写 MySQL 主机、端口、已创建的专库名、用户名和密码。首次部署留空 `HG_DATABASE_URL` 时会进入配置模式，使用部署管理员账号登录后直接打开此页。点击「测试连接」可验证登录与专库，点击「保存连接配置」会再次验证。密码输入原值即可。
+
+保存成功后重启 Web 和 worker。Windows 依次运行 `.\scripts\stop.ps1`、`.\scripts\start.ps1`，Compose 运行 `docker compose restart web worker`。新连接优先于环境变量。切换空专库会初始化新的应用表和部署管理员。已有业务数据需另行迁移，恢复备份的专库应使用匹配的 `HG_SECRET_KEY`。
+
+网页配置加密保存在 `runtime/config/mysql.enc`，Compose 使用共享命名卷 `db-config`。备份配置时须另外保管部署加密密钥。连接配置无法启动时，可停机后移走此文件，重启后使用原环境配置，或在数据库地址留空时重新进入配置模式。
+
 ## 新环境部署与访问控制
 
 1. 创建**新的**专用 MySQL 数据库，名称以 `hengguan_` 开头，字符集为 utf8mb4，排序规则为 utf8mb4_bin。仅向应用账号授予该库的建表及读写权限。MySQL 连接字符串中用户名和密码中的保留字符需要 URL 编码。
-2. 用 `python -m pip install -r requirements.txt` 安装依赖。复制 `.env.example` 为 `.env`，填入业务库连接、至少 12 字符的管理员密码和模拟器密钥。运行 `python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"` 得到新的 `HG_SECRET_KEY`，用于加密来源连接密码。配置应存放于受限目录或宿主机密钥管理系统。
+2. 用 `python -m pip install -r requirements.txt` 安装依赖。复制 `.env.example` 为 `.env`，填写至少 12 字符的管理员密码和模拟器密钥。可将 HG_DATABASE_URL 留空，登录后通过网页配置 MySQL。运行 `python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"` 得到新的 `HG_SECRET_KEY`，用于加密来源连接密码。配置应存放于受限目录或宿主机密钥管理系统。
 3. 执行启动脚本，或者在能够访问两个数据库的 Docker 宿主运行 `docker compose up --build -d`。首次启动创建应用表、运行 v2 员工用量索引升级，并在 hg_migrations 登记版本。Compose 绑定宿主回环地址，企业网络访问时由 TLS 反向代理提供入口，将 `HG_SECURE_COOKIE=1` 并保留原始 Host。此次实测走 Windows 原生部署，Compose 配置通过语法检查。
 4. 在「平台管理」新增 PostgreSQL 来源，优先用具有 SELECT 权限的专用源账号和 `sslmode=verify-full`。在 PostgreSQL 内网环境可按实际证书配置选择连接模式。服务以只读事务检查 users、api_keys、groups、usage_logs 和审计表。暂停后历史数据仍可查询。
 5. 首次完整回补执行 `python -m hg.backfill 平台ID`。可选 `--priority-month 2026-09`。中断后原命令重跑，会跳过已核对的完整日期，按平台与事实 ID 去重。worker 约每分钟续采，跨天核对昨日，并滚动复查较早日期。按月查看覆盖日期、已核对天数及未识别用量。

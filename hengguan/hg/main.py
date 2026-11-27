@@ -9,7 +9,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from . import analytics, auth, identity, source_api, ops_api, trends, period_audit, llm_settings
-from .db import engine, metadata, ROOT
+from .db import engine, metadata, ROOT, setup_mode
+from . import database_api
 from .recent_indexes import ensure_indexes
 from .moderation import moderate, connection_info, MODEL, API_KEY
 
@@ -39,13 +40,23 @@ def migrate():
 
 @asynccontextmanager
 async def lifespan(_):
-    migrate()
+    if setup_mode:
+        if len(os.getenv("HG_ADMIN_PASSWORD","")) < 12:
+            raise RuntimeError("首次配置数据库需要至少 12 字符的部署管理员密码 HG_ADMIN_PASSWORD")
+        metadata.create_all(engine,tables=[auth.users,auth.sessions,auth.attempts])
+        auth.save_user(os.getenv("HG_ADMIN_USERNAME","admin"),os.environ["HG_ADMIN_PASSWORD"],"admin")
+    else:
+        migrate()
     yield
 
-app=FastAPI(title="锦鲤AI中控台",version="4.5.0",lifespan=lifespan,docs_url=None,redoc_url=None)
+app=FastAPI(title="锦鲤AI中控台",version="4.6.0",lifespan=lifespan,docs_url=None,redoc_url=None)
 
 @app.middleware("http")
 async def response_policy(request, call_next):
+    if setup_mode and request.url.path.startswith(("/api/", "/v1/", "/connection-info")) and request.url.path not in {
+        "/api/login", "/api/logout", "/api/me", "/api/database", "/api/database/test"
+    }:
+        return JSONResponse({"detail":"请先配置中控台数据库并重启服务"},status_code=503)
     # Browser mutations must originate at the authenticated dashboard. The external
     # moderation endpoint has its own bearer credential and no session dependency.
     if request.url.path.startswith("/api/") and request.method not in ("GET","HEAD","OPTIONS"):
@@ -67,7 +78,7 @@ async def invalid_input(_, exc):
     # FastAPI's default validation output echoes submitted passwords.
     return JSONResponse(status_code=422,content={"detail":"参数无效："+"、".join(str(e["loc"][-1]) for e in exc.errors())})
 
-for router in (auth.router,identity.router,analytics.router,source_api.router,ops_api.router,trends.router,period_audit.router,llm_settings.router):
+for router in (auth.router,database_api.router,identity.router,analytics.router,source_api.router,ops_api.router,trends.router,period_audit.router,llm_settings.router):
     app.include_router(router)
 
 app.add_api_route("/v1/moderations",moderate,methods=["POST"])
@@ -100,7 +111,7 @@ async def simulator(request: Request, _=Depends(auth.admin)):
 def health():
     with engine.connect() as c:
         c.execute(sa.select(1))
-    return {"status":"ok","version":app.version}
+    return {"status":"setup" if setup_mode else "ok","version":app.version}
 
 app.mount("/",StaticFiles(directory=ROOT/"web",html=True),name="web")
 

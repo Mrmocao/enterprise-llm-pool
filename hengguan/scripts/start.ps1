@@ -29,7 +29,7 @@ for($i=0;$i -lt 30;$i++) {
     try {
         $target=if($ListenAddress -eq "0.0.0.0"){"127.0.0.1"}else{$ListenAddress}
         $health=Invoke-RestMethod "http://${target}:$Port/health" -TimeoutSec 3
-        if($health.status -eq "ok"){$healthy=$true;break}
+        if($health.status -in @("ok","setup")){$healthy=$true;break}
     } catch { Start-Sleep -Milliseconds 500 }
 }
 if(!$healthy){throw "Web 服务启动失败，请检查 runtime/web-error.log"}

@@ -1,4 +1,38 @@
 "use strict";
+function database(){
+  const d=state.data, saved=d.configured||{};
+  const active=d.current?d.current.host+":"+d.current.port+" / "+d.current.database:"等待首次配置";
+  const fields=[
+    field("MySQL 主机",input("host",saved.host||"","text",'required placeholder="主机名或 IP"')),
+    field("端口",input("port",saved.port||3306,"number",'required min="1" max="65535"')),
+    field("专用数据库名",input("database",saved.database||"","text",'required placeholder="hengguan_v4"')),
+    field("数据库用户",input("username",saved.username||"","text","required")),
+    field("数据库密码",input("password","","password",'autocomplete="new-password" placeholder="'+(saved.has_password?"同一目标留空可沿用密码":"填写 MySQL 密码")+'"'))
+  ];
+  return heading("配置中控台保存用量、审计和管理数据的 MySQL 专库。")
+    +panel("MySQL 连接",'<form class="formgrid" data-form="database"><p>当前连接　<strong>'+esc(active)+'</strong></p>'
+    +'<p class="hint" data-db-state>'+esc(d.pending?"已保存新连接，重启 Web 和 worker 后生效。":d.managed?"正在使用网页保存的连接。":d.setup?"使用部署管理员账号完成首次配置。":"正在使用部署环境中的连接。")+'</p>'
+    +'<div class="sourceFields">'+fields.join("")+'</div><p class="hint">使用已创建的 hengguan_ 专库。保存后重启 Web 和 worker；切换到空库将初始化新的中控台，原库数据需单独迁移。</p>'
+    +'<div class="btns"><button class="btn" value="test">测试连接</button><button class="btn primary" value="save">保存连接配置</button></div>'
+    +'<p role="status" data-result></p><p class="error form-error" role="alert"></p></form>');
+}
+
+async function submitDatabase(form,mode){
+  const data=Object.fromEntries(new FormData(form));
+  data.port=Number(data.port);
+  const result=form.querySelector("[data-result]");
+  result.textContent="正在验证 MySQL 连接…";
+  try{
+    if(mode==="test"){
+      await api("database/test","POST",data);
+      result.textContent="连接成功，已核对目标专库。";
+    }else{
+      const saved=await api("database","PUT",data);
+      if(form.isConnected){state.data=saved;render();notice("数据库连接配置已保存");}
+    }
+  }catch(err){result.textContent="";throw err;}
+}
+
 function platforms(){
   const rows=state.data.items;
   const body=rows.map(r=>'<article class="rowitem"><div class="pair"><div><strong>'+esc(r.name)+'</strong><p class="sub">'+esc(r.host||"尚未配置")+':'+esc(r.port)+' / '+esc(r.database||"—")+'</p></div><span class="tag">'+(r.enabled?"已启用":"已暂停")+'</span></div><div class="btns block-note">'+button("编辑","platformEdit",r.id)+button("测试连接","platformTest",r.id)+button("采集与对账","platformOps",r.id)+button(r.enabled?"暂停采集":"恢复采集","platformToggle",r.id,"link")+'</div></article>').join("");

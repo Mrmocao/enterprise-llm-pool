@@ -2,6 +2,7 @@ services:
   web:
     build: .
     env_file: .env
+    volumes: ["db-config:/app/runtime/config"]
     restart: unless-stopped
     ports: ["127.0.0.1:60287:60287"]
     healthcheck:
@@ -12,9 +13,13 @@ services:
   worker:
     build: .
     env_file: .env
+    volumes: ["db-config:/app/runtime/config"]
     restart: unless-stopped
     command: ["python","-m","hg.worker"]
     depends_on:
       web:
         condition: service_healthy
+
+volumes:
+  db-config:
 
