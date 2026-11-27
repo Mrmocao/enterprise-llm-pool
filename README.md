@@ -9,7 +9,23 @@
 | `sub2-audit-simulator/` | 可单独启动的 OpenAI Moderations 兼容模拟端点，用于验证调用方的认证、请求格式和响应解析 | [服务入口](sub2-audit-simulator/app.py) |
 | `衡观交付/2026-11-25-v4/` | v4 产品设计、冻结原型和模拟数据，可用于月报回归 | [产品原型说明](衡观交付/2026-11-25-v4/产品原型说明.md) |
 
-## 首次运行中控台
+## 在 CentOS 上部署中控台
+
+服务器需要 Git、Docker Engine、Compose 插件及 OpenSSL，并具备此私有仓库的读取权限。启动 Docker 后执行：
+
+```bash
+git clone https://github.com/Mrmocao/enterprise-llm-pool.git
+cd enterprise-llm-pool/hengguan
+bash scripts/deploy-centos.sh deploy
+```
+
+首次运行会生成 `.env`，管理员账号为 `admin`，随机密码在文件的 `HG_ADMIN_PASSWORD` 项。请备份此文件以保留加密密钥。服务默认监听服务器的回环地址。可在自己的电脑上执行 `ssh -N -L 60287:127.0.0.1:60287 用户名@服务器地址`，保持 SSH 连接，再打开[中控台](http://127.0.0.1:60287/)。
+
+准备容器可访问的 MySQL 专库（库名以 `hengguan_` 开头，字符集 `utf8mb4`，排序规则 `utf8mb4_bin`）。登录后在「管理 → 中控台数据库」测试并保存连接，在服务器的 `hengguan/` 下执行 `bash scripts/deploy-centos.sh restart`。执行 `bash scripts/deploy-centos.sh status` 可检查状态：`setup` 表示等待配置，`ok` 表示 Web 已连接应用库。随后在「平台管理」登记 Sub2API 的只读 PostgreSQL 来源。
+
+已有 Git 部署在原 `hengguan/` 目录执行 `git pull --ff-only` 和 `bash scripts/deploy-centos.sh deploy` 即可更新。沿用原目录、`.env` 和 Compose 配置卷；切换服务器时还需迁移或重新连接原业务库。
+
+## 在 Windows 上首次运行中控台
 
 1. 准备可从 Web 和 worker 访问的 MySQL，创建名称以 `hengguan_` 开头的专库，使用 `utf8mb4` 和 `utf8mb4_bin`。应用账号需要该库的建表、索引及读写权限。Compose 启动的是应用进程，数据库由部署者提供。
 2. 在仓库根目录执行以下 PowerShell 命令。Docker 镜像使用 Python 3.13，本地开发也可使用 Python 3.14。
