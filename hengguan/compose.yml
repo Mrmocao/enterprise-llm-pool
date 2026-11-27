@@ -1,17 +1,20 @@
 services:
   web:
-    build: .
+    build: &console-build
+      context: .
+      args:
+        PYTHON_BASE: ${HG_PYTHON_BASE:-python:3.13-slim}
     env_file: .env
     volumes: ["db-config:/app/runtime/config"]
     restart: unless-stopped
-    ports: ["127.0.0.1:60287:60287"]
+    ports: ["127.0.0.1:${HG_WEB_PORT:-60287}:60287"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:60287/health',timeout=3)"]
       timeout: 5s
       interval: 30s
       start_period: 10s
   worker:
-    build: .
+    build: *console-build
     env_file: .env
     volumes: ["db-config:/app/runtime/config"]
     restart: unless-stopped

@@ -1,4 +1,5 @@
-FROM python:3.13-slim
+ARG PYTHON_BASE=python:3.13-slim
+FROM ${PYTHON_BASE}
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd -r -u 10001 hengguan

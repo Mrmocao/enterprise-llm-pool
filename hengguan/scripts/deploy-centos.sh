@@ -44,6 +44,7 @@ init_env() {
     trap 'rm -f -- "$tmp_env"' EXIT
     cat >"$tmp_env" <<ENV
 HG_DATABASE_URL=
+HG_SESSION_COOKIE_NAME=hg_$(openssl rand -hex 8)
 HG_SECRET_KEY=$key
 HG_ADMIN_USERNAME=admin
 HG_ADMIN_PASSWORD=$password
@@ -69,19 +70,19 @@ if [[ $action == deploy ]]; then init_env; fi
 "${compose[@]}" config --quiet
 case "$action" in
     deploy) "${compose[@]}" up --build -d ;;
-    restart) "${compose[@]}" stop worker; "${compose[@]}" restart web ;;
+    restart) "${compose[@]}" stop worker; "${compose[@]}" up -d --no-deps --force-recreate web ;;
     status) "${compose[@]}" ps; health; exit ;;
 esac
 
 for ((attempt=0; attempt<60; attempt++)); do
     state=$(health 2>/dev/null) || state=''
     if [[ $state == ok || $state == setup ]]; then
-        if [[ $action == restart ]]; then "${compose[@]}" up -d worker; fi
+        if [[ $action == restart ]]; then "${compose[@]}" up -d --no-deps --force-recreate worker; fi
         "${compose[@]}" ps
         if [[ $state == setup ]]; then
             echo '请登录「管理 → 中控台数据库」保存 MySQL 专库连接，然后执行 bash scripts/deploy-centos.sh restart。'
         fi
-        echo '服务器本机入口 http://127.0.0.1:60287/'
+        echo "服务器本机入口 http://$("${compose[@]}" port web 60287)/"
         exit 0
     fi
     sleep 2

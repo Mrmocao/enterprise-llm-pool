@@ -3,8 +3,11 @@ const managementPages=["platforms","roster","simulator","rules","database","sett
 const views={overview,usage,monthly,users,audit,alerts,reports,platforms,roster,simulator,rules,database,settings};
 function sideNav(){
   const group=items=>items.map(key=>'<a class="nav" title="'+pages[key][0]+'" href="#'+key+'" '+(state.page===key?'aria-current="page"':'')+'>'+ic(pages[key][1])+'<span>'+pages[key][0]+'</span></a>').join("");
-  $("#side").innerHTML='<div class="brand"><div class="logo">'+ic("logo",26)+'</div><div><strong>锦鲤AI中控台</strong><small>v'+esc(document.querySelector('meta[name="application-version"]').content)+'</small></div></div><div class="workspace">'+ic("layers",16)+'<span>企业模型池</span></div><nav><div class="navcap">工作台</div>'+group(["overview","usage","monthly","users"])+'<div class="navcap">审计与运营</div>'+group(["audit","alerts","reports"])+(isAdmin()?'<div class="navcap">管理</div>'+group(managementPages):'')+'</nav><div class="bottom"><span class="avatar">'+esc(state.me.username.slice(0,1))+'</span><div><strong>'+esc(state.me.username)+'</strong><small>'+(isAdmin()?"平台管理员":"工作室查看者")+'</small></div></div>';
-  $("#top").innerHTML='<button class="menu" data-action="menu" aria-label="打开导航" aria-controls="side" aria-expanded="false">'+ic("menu")+'</button><span class="muted">工作空间</span><i>/</i><span>'+pages[state.page][0]+'</span><span class="grow"></span><span class="demo"><i class="dot"></i>'+esc(state.me.studio||"企业工作空间")+'</span><a class="bell" href="#alerts" aria-label="查看告警">'+ic("bell")+'</a>'+button("退出","logout","","link");
+  const navigation=state.me.setup
+    ? '<div class="navcap">首次配置</div>'+group(["database"])
+    : '<div class="navcap">工作台</div>'+group(["overview","usage","monthly","users"])+'<div class="navcap">审计与运营</div>'+group(["audit","alerts","reports"])+(isAdmin()?'<div class="navcap">管理</div>'+group(managementPages):'');
+  $("#side").innerHTML='<div class="brand"><div class="logo">'+ic("logo",26)+'</div><div><strong>锦鲤AI中控台</strong><small>v'+esc(document.querySelector('meta[name="application-version"]').content)+'</small></div></div><div class="workspace">'+ic("layers",16)+'<span>'+esc(instanceLabel())+'</span></div><nav>'+navigation+'</nav><div class="bottom"><span class="avatar">'+esc(state.me.username.slice(0,1))+'</span><div><strong>'+esc(state.me.username)+'</strong><small>'+(isAdmin()?"平台管理员":"工作室查看者")+'</small></div></div>';
+  $("#top").innerHTML='<button class="menu" data-action="menu" aria-label="打开导航" aria-controls="side" aria-expanded="false">'+ic("menu")+'</button><span class="muted">工作空间</span><i>/</i><span>'+pages[state.page][0]+'</span><span class="grow"></span><span class="demo"><i class="dot"></i>'+esc(state.me.studio||"企业工作空间")+'</span>'+(state.me.setup?'':'<a class="bell" href="#alerts" aria-label="查看告警">'+ic("bell")+'</a>')+button("退出","logout","","link");
 }
 async function loadPage(){
   const p=state.page,seq=++state.seq;
@@ -32,11 +35,17 @@ function render(){
     loadMonitor();
   }
 }
+let deployment = {};
+function instanceLabel(){
+  const storage = {mysql:"MySQL",sqlite:"SQLite"}[deployment.storage];
+  const mode = deployment.status==="setup" ? "首次配置" : storage;
+  return [deployment.instance,mode,location.host].filter(Boolean).join(" · ");
+}
 function showLogin(){
   state.seq++;
   if($("#dialog").open)$("#dialog").close();
   document.body.classList.add("signedout");$("#side").innerHTML="";$("#top").innerHTML="";
-  $("#app").innerHTML='<div class="entry"><form class="panel" data-form="login"><div class="brand"><div class="logo">'+ic("logo",26)+'</div><div><strong>锦鲤AI中控台</strong></div></div><h1>登录工作空间</h1>'+field("用户名",input("username","","text",'required autocomplete="username"'))+field("密码",input("password","","password",'required autocomplete="current-password"'))+'<p class="error form-error" role="alert"></p><button class="btn primary">登录</button></form></div>';
+  $("#app").innerHTML='<div class="entry"><form class="panel" data-form="login"><div class="brand"><div class="logo">'+ic("logo",26)+'</div><div><strong>锦鲤AI中控台</strong></div></div><h1>登录工作空间</h1><p class="hint">'+esc(instanceLabel())+'</p>'+field("用户名",input("username","","text",'required autocomplete="username"'))+field("密码",input("password","","password",'required autocomplete="current-password"'))+'<p class="error form-error" role="alert"></p><button class="btn primary">登录</button></form></div>';
 }
 function route(){
   let p=location.hash.slice(1)||"overview";if(!Object.hasOwn(pages,p))p="overview";
@@ -140,4 +149,10 @@ matchMedia("(max-width:690px)").addEventListener("change",()=>{
   if($("#side").classList.contains("open"))setMobileNav(false);
 });
 window.addEventListener("hashchange",route);
-(async()=>{try{state.me=await api("me");route();}catch{showLogin();}})();
+(async()=>{
+  try{
+    const response=await fetch("/health",{cache:"no-store"});
+    if(response.ok)deployment=await response.json();
+  }catch{/* The login page can still identify the entry by its address. */}
+  try{state.me=await api("me");route();}catch{showLogin();}
+})();

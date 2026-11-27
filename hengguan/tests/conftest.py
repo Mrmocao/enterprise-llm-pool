@@ -1,9 +1,12 @@
 """Ensure isolated test defaults even on a machine with a live .env file."""
 import os
 import tempfile
+import sys
 from pathlib import Path
 from cryptography.fernet import Fernet
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ["PYTHON_DOTENV_DISABLED"]="1"
 _testdir=tempfile.TemporaryDirectory(prefix="hengguan-tests-")
 os.environ["HG_DATABASE_URL"]="sqlite:///"+str(Path(_testdir.name)/"app.sqlite")
 os.environ["HG_CONFIG_DIR"]=str(Path(_testdir.name)/"config")

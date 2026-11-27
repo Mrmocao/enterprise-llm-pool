@@ -124,9 +124,10 @@ def main():
         parser.error("Frozen prototype HTML does not exist")
     with tempfile.TemporaryDirectory(prefix="hengguan-m4-") as temp, sync_playwright() as runtime:
         password = secrets.token_urlsafe(24)
-        os.environ.update(HG_DATABASE_URL="sqlite:///" + (Path(temp) / "m4.db").as_posix(),
+        os.environ.update(PYTHON_DOTENV_DISABLED="1", HG_CONFIG_DIR=str(Path(temp) / "config"),
+                          HG_DATABASE_URL="sqlite:///" + (Path(temp) / "m4.db").as_posix(),
                           HG_SECRET_KEY=Fernet.generate_key().decode(), HG_ADMIN_USERNAME="m4",
-                          HG_ADMIN_PASSWORD=password, HG_COOKIE_SECURE="0", SUB2_MOCK_KEY=secrets.token_urlsafe(24))
+                          HG_ADMIN_PASSWORD=password, HG_SECURE_COOKIE="0", SUB2_MOCK_KEY=secrets.token_urlsafe(24))
         browser = runtime.chromium.launch(headless=True, executable_path=str(args.chromium) if args.chromium else None)
         with browser.new_context() as context:
             fixture = extract_frozen_fixture(context.new_page(), args.prototype.resolve())

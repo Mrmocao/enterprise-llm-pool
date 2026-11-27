@@ -18,7 +18,8 @@ sessions = Table("hg_sessions", metadata, Column("digest", String(64), primary_k
                  Column("username", String(80), nullable=False, index=True), Column("expires", DateTime, nullable=False))
 attempts = Table("hg_login_attempts", metadata, Column("bucket", String(64), primary_key=True), Column("until", DateTime, nullable=False),
                  Column("failures", Integer, nullable=False))
-COOKIE = "hg_session"
+# Cookies are scoped to the hostname, even when two consoles use different ports.
+COOKIE = os.getenv("HG_SESSION_COOKIE_NAME") or "hg_session"
 
 def now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -28,8 +29,36 @@ def hash_password(password, salt=None):
     digest = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**15, r=8, p=1, maxmem=64*1024**2)
     return salt + "." + digest.hex()
 
+def validate_password(password):
+    if not 12 <= len(password) <= 1024:
+        raise ValueError("密码长度应为 12 到 1024 个字符")
+
+
+def bootstrap_admin(conn):
+    if conn.scalar(select(users.c.username).limit(1)) is not None:
+        return
+    password = os.getenv("HG_ADMIN_PASSWORD", "")
+    if not password and not setup_mode:
+        return
+    validate_password(password)
+    username = os.getenv("HG_ADMIN_USERNAME") or "admin"
+    conn.execute(users.insert().values(username=username, password_hash=hash_password(password),
+                                       role="admin", studio=""))
+
+
+def rotate_password(username, password):
+    validate_password(password)
+    with engine.begin() as conn:
+        updated = conn.execute(users.update().where(users.c.username == username)
+                               .values(password_hash=hash_password(password)))
+        if not updated.rowcount:
+            raise ValueError("当前数据库中没有这个账号")
+        conn.execute(delete(sessions).where(sessions.c.username == username))
+
+
 def save_user(username, password, role, studio="", replace=False):
-    if len(password) < 12 or not username or role not in ("admin", "viewer") or (role == "viewer" and not studio):
+    validate_password(password)
+    if not username or role not in ("admin", "viewer") or (role == "viewer" and not studio):
         raise ValueError("账号参数无效，密码至少 12 字符，查看者需指定工作室")
     with engine.begin() as c:
         exists = c.execute(select(users.c.username).where(users.c.username == username)).first()
@@ -57,7 +86,7 @@ def login(data: Login, response: Response, request: Request):
         row = c.execute(select(attempts).where(attempts.c.bucket == bucket).with_for_update()).mappings().first()
         if row and row["until"] > t and row["failures"] >= 8:
             raise HTTPException(429, "登录尝试过多，十分钟后重试")
-        user = c.execute(select(users).where(users.c.username == data.username)).mappings().first()
+        user = c.execute(select(users).where(users.c.username == data.username).with_for_update()).mappings().first()
         stored = user["password_hash"] if user else "0"*32 + "." + "0"*128
         valid = hmac.compare_digest(hash_password(data.password, stored.split(".")[0]), stored) and user
         if not valid:

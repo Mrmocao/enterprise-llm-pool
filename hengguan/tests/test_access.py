@@ -58,3 +58,32 @@ def test_alert_rule_edits_preserve_independent_settings():
         with engine.begin() as c:
             ops.save_config(c,ops.DEFAULTS)
 
+
+def test_password_rotation_preserves_scope_and_revokes_sessions():
+    from hg.auth import rotate_password
+    with TestClient(app) as client:
+        username = "rotation-viewer"
+        save_user(username, "old-test-password", "viewer", "测试组", True)
+        assert client.post("/api/login", json=dict(username=username, password="old-test-password")).is_success
+        rotate_password(username, "new-test-password")
+        assert client.get("/api/me").status_code == 401
+        assert client.post("/api/login", json=dict(username=username, password="old-test-password")).status_code == 401
+        user = client.post("/api/login", json=dict(username=username, password="new-test-password")).json()
+        assert (user["role"], user["studio"]) == ("viewer", "测试组")
+        assert client.get("/api/database").status_code == 403
+
+
+def test_session_names_separate_same_host_logins(monkeypatch):
+    from hg import auth
+    with TestClient(app) as client:
+        credentials = dict(username="cookie-viewer", password="cookie-test-password")
+        save_user(**credentials, role="viewer", studio="测试组", replace=True)
+        for cookie in ("hg_first", "hg_second"):
+            monkeypatch.setattr(auth, "COOKIE", cookie)
+            assert client.post("/api/login", json=credentials).is_success
+            assert client.cookies.get(cookie)
+        assert client.post("/api/logout").is_success
+        assert client.get("/api/me").status_code == 401
+        monkeypatch.setattr(auth, "COOKIE", "hg_first")
+        assert client.get("/api/me").is_success
+

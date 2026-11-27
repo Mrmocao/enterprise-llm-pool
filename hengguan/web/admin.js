@@ -11,7 +11,7 @@ function database(){
   ];
   return heading("配置中控台保存用量、审计和管理数据的 MySQL 专库。")
     +panel("MySQL 连接",'<form class="formgrid" data-form="database"><p>当前连接　<strong>'+esc(active)+'</strong></p>'
-    +'<p class="hint" data-db-state>'+esc(d.pending?"已保存新连接，重启 Web 和 worker 后生效。":d.managed?"正在使用网页保存的连接。":d.setup?"使用部署管理员账号完成首次配置。":"正在使用部署环境中的连接。")+'</p>'
+    +'<p class="hint" data-db-state>'+esc(d.pending?"连接已保存。请运维先重启 Web，再启动 worker，然后刷新本页。已有专库使用该库原有的中控台账号登录。":d.managed?"正在使用网页保存的连接。":d.setup?"首次配置期间仅开放本页。请测试并保存连接，重启服务后即可进入工作台。":"正在使用部署环境中的连接。")+'</p>'
     +'<div class="sourceFields">'+fields.join("")+'</div><p class="hint">使用已创建的 hengguan_ 专库。保存后重启 Web 和 worker；切换到空库将初始化新的中控台，原库数据需单独迁移。</p>'
     +'<div class="btns"><button class="btn" value="test">测试连接</button><button class="btn primary" value="save">保存连接配置</button></div>'
     +'<p role="status" data-result></p><p class="error form-error" role="alert"></p></form>');
@@ -28,7 +28,11 @@ async function submitDatabase(form,mode){
       result.textContent="连接成功，已核对目标专库。";
     }else{
       const saved=await api("database","PUT",data);
-      if(form.isConnected){state.data=saved;render();notice("数据库连接配置已保存");}
+      if(form.isConnected){
+        state.data=saved;render();
+        if(saved.pending)document.querySelector("[data-db-state]").scrollIntoView({block:"nearest"});
+        notice("数据库连接配置已保存");
+      }
     }
   }catch(err){result.textContent="";throw err;}
 }

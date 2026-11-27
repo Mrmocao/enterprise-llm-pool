@@ -35,21 +35,25 @@ def migrate():
             finally:
                 if c.dialect.name=="mysql":
                     c.execute(sa.text("SELECT RELEASE_LOCK(:key)"),{"key":lock})
-    if os.getenv("HG_ADMIN_PASSWORD"):
-        auth.save_user(os.getenv("HG_ADMIN_USERNAME","admin"), os.environ["HG_ADMIN_PASSWORD"],"admin")
+    with engine.begin() as c:
+        if c.dialect.name == "sqlite":
+            c.exec_driver_sql("BEGIN IMMEDIATE")
+        else:
+            c.execute(sa.select(migrations.c.version).where(migrations.c.version == 1).with_for_update()).one()
+        auth.bootstrap_admin(c)
 
 @asynccontextmanager
 async def lifespan(_):
     if setup_mode:
-        if len(os.getenv("HG_ADMIN_PASSWORD","")) < 12:
-            raise RuntimeError("首次配置数据库需要至少 12 字符的部署管理员密码 HG_ADMIN_PASSWORD")
         metadata.create_all(engine,tables=[auth.users,auth.sessions,auth.attempts])
-        auth.save_user(os.getenv("HG_ADMIN_USERNAME","admin"),os.environ["HG_ADMIN_PASSWORD"],"admin")
+        with engine.begin() as c:
+            c.exec_driver_sql("BEGIN IMMEDIATE")
+            auth.bootstrap_admin(c)
     else:
         migrate()
     yield
 
-app=FastAPI(title="锦鲤AI中控台",version="4.6.0",lifespan=lifespan,docs_url=None,redoc_url=None)
+app=FastAPI(title="锦鲤AI中控台",version="4.6.1",lifespan=lifespan,docs_url=None,redoc_url=None)
 
 @app.middleware("http")
 async def response_policy(request, call_next):
@@ -111,7 +115,8 @@ async def simulator(request: Request, _=Depends(auth.admin)):
 def health():
     with engine.connect() as c:
         c.execute(sa.select(1))
-    return {"status":"setup" if setup_mode else "ok","version":app.version}
+    return {"status":"setup" if setup_mode else "ok", "version":app.version,
+            "instance":os.getenv("HG_INSTANCE_NAME") or "", "storage":engine.dialect.name}
 
 app.mount("/",StaticFiles(directory=ROOT/"web",html=True),name="web")
 
