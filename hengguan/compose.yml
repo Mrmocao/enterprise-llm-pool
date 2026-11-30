@@ -7,7 +7,7 @@ services:
     env_file: .env
     volumes: ["db-config:/app/runtime/config"]
     restart: unless-stopped
-    ports: ["127.0.0.1:${HG_WEB_PORT:-60287}:60287"]
+    ports: ["${HG_LISTEN_ADDRESS:-0.0.0.0}:${HG_WEB_PORT:-60287}:60287"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:60287/health',timeout=3)"]
       timeout: 5s

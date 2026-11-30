@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([int]$Port=60287, [string]$ListenAddress="127.0.0.1")
+param([int]$Port=60287, [string]$ListenAddress="0.0.0.0")
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if (!(Test-Path -LiteralPath (Join-Path $root ".env"))) { throw "请先按 README 配置 .env" }

@@ -21,7 +21,7 @@ cd enterprise-llm-pool/hengguan
 bash scripts/deploy-centos.sh deploy
 ```
 
-首次运行会生成 `.env`，管理员账号为 `admin`，随机密码在文件的 `HG_ADMIN_PASSWORD` 项。请备份此文件以保留加密密钥。服务默认监听服务器的回环地址。可在自己的电脑上执行 `ssh -N -L 60287:127.0.0.1:60287 用户名@服务器地址`，保持 SSH 连接，再打开[中控台](http://127.0.0.1:60287/)。
+首次运行会生成 `.env`，管理员账号为 `admin`，随机密码在文件的 `HG_ADMIN_PASSWORD` 项。请备份此文件以保留加密密钥。服务默认监听 `0.0.0.0:60287`，可直接通过服务器 IP 和端口访问。需要限制为本机时，将 `.env` 中的 `HG_LISTEN_ADDRESS` 改为 `127.0.0.1`，再使用 SSH 隧道访问。
 
 准备容器可访问的 MySQL 专库（库名以 `hengguan_` 开头，字符集 `utf8mb4`，排序规则 `utf8mb4_bin`）。登录后在「管理 → 中控台数据库」测试并保存连接，在服务器的 `hengguan/` 下执行 `bash scripts/deploy-centos.sh restart`。执行 `bash scripts/deploy-centos.sh status` 可检查状态：`setup` 表示等待配置，`ok` 表示 Web 已连接应用库。随后在「平台管理」登记 Sub2API 的只读 PostgreSQL 来源。
 
