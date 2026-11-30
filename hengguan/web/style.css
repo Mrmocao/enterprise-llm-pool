@@ -183,3 +183,4 @@ tbody tr:focus-within { background: var(--light); }
   .formgrid input.switch { appearance: auto; }
   .switch::after { display: none; }
 }
+.table-actions { gap: 2px; flex-wrap: nowrap; }

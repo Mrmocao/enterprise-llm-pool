@@ -20,6 +20,24 @@ def api(monkeypatch):
 HEADERS = {"Authorization":"Bearer local-contract-token", "Content-Type":"application/json"}
 
 
+def test_guard_probe_and_scan(api, monkeypatch):
+    monkeypatch.delenv("HG_SIMULATOR_BASE_URL",raising=False)
+    model="Qwen/Qwen3Guard-Gen-0.6B"
+    payload={"model":model,"messages":[{"role":"user","content":"Hello"}],"temperature":0,"max_tokens":64,"seed":42}
+    assert api.get("/v1/models").status_code==401
+    assert api.get("/v1/models",headers=HEADERS).json()["data"][0]["id"]==model
+    path="/v1/chat/completions"
+    assert api.post(path,json=payload).status_code==401
+    assert api.post(path,headers=HEADERS,json={**payload,"model":"missing"}).status_code==404
+    assert api.post(path,headers=HEADERS,json={**payload,"messages":[]}).status_code==400
+    direct=api.post(path,headers=HEADERS,json=payload)
+    simulated=api.post("/api/simulator?guard=true",json=payload).json()
+    assert direct.status_code==simulated["status"]==200
+    for body in (direct.json(),simulated["body"]):
+        assert body["model"]==model and body["object"]=="chat.completion"
+        assert body["choices"][0]["message"]=={"role":"assistant","content":"Safety: Safe\nCategories: None"}
+
+
 @pytest.mark.parametrize(("value","count"), [
     ("测试摘要",1), (["第一项","第二项"],2),
     ([{"type":"text","text":"合成样例"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}],1)

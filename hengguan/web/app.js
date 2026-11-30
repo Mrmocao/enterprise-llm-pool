@@ -89,8 +89,17 @@ document.addEventListener("change",async e=>{
     else if(t.name==="monitorDay"){ if(t.value && t.validity.valid){monitor.day=t.value;loadMonitor();} }
     else if(t.name==="monitorMetric"){monitor.metric=t.value;plotMonitor();}
     else if(t.name==="sort"){state.sort=t.value;$("#tree").innerHTML=treeHtml();}
-    else if(t.name==="sample")setSample(t.value);
-    else if(t.name==="file"&&t.closest('[data-form="roster"]')){state.importCsv=null;$("#roster-preview").innerHTML="";$("#apply-roster").disabled=true;}
+    else if(t.name==="file"&&t.closest('[data-form="roster"]')){
+      state.importCsv=null;
+      $("#roster-preview").textContent="";
+      $("#apply-roster").disabled=true;
+      if(t.files.length)t.form.requestSubmit();
+    }else if(t.name==="file"&&t.closest('[data-form="bindingImport"]')){
+      state.bindingCsv=null;
+      $("#binding-preview").textContent="";
+      $("#apply-binding").disabled=true;
+      if(t.files.length)t.form.requestSubmit();
+    }
     else if(t.name==="sourceIndex")updateBinding(t.form);
   }catch(err){notice(err.message);}
 });

@@ -12,7 +12,7 @@ from . import analytics, auth, identity, source_api, ops_api, trends, period_aud
 from .db import engine, metadata, ROOT, setup_mode
 from . import database_api
 from .recent_indexes import ensure_indexes
-from .moderation import moderate, connection_info, MODEL, API_KEY
+from .moderation import moderate, connection_info, guard_models, guard_chat, GUARD_MODEL, API_KEY
 
 migrations = sa.Table("hg_migrations", metadata,sa.Column("version",sa.Integer,primary_key=True),
                       sa.Column("applied",sa.DateTime,nullable=False))
@@ -53,7 +53,7 @@ async def lifespan(_):
         migrate()
     yield
 
-app=FastAPI(title="锦鲤AI中控台",version="4.6.1",lifespan=lifespan,docs_url=None,redoc_url=None)
+app=FastAPI(title="锦鲤AI中控台",version="4.6.2",lifespan=lifespan,docs_url=None,redoc_url=None)
 
 @app.middleware("http")
 async def response_policy(request, call_next):
@@ -86,15 +86,18 @@ for router in (auth.router,database_api.router,identity.router,analytics.router,
     app.include_router(router)
 
 app.add_api_route("/v1/moderations",moderate,methods=["POST"])
+app.add_api_route("/v1/models",guard_models,methods=["GET"])
+app.add_api_route("/v1/chat/completions",guard_chat,methods=["POST"])
 app.add_api_route("/connection-info",connection_info,methods=["GET"])
 
 @app.get("/api/simulator")
 def simulator_info(request: Request, _=Depends(auth.admin)):
     base=os.getenv("SUB2_PUBLIC_BASE_URL") or str(request.base_url).rstrip("/")
-    return {"endpoint":base.rstrip("/")+"/v1/moderations","model":MODEL,"auth":"Bearer · 服务端环境变量 SUB2_MOCK_KEY"}
+    base=base.rstrip("/").removesuffix("/v1")
+    return {"base_url":base,"endpoint":base+"/v1/chat/completions","model":GUARD_MODEL,"auth":"填写中控台部署配置中的 SUB2_MOCK_KEY"}
 
 @app.post("/api/simulator")
-async def simulator(request: Request, _=Depends(auth.admin)):
+async def simulator(request: Request, guard: bool=False, _=Depends(auth.admin)):
     # The default is the actual registered ASGI endpoint. An independently
     # deployed moderation service may instead be exercised over HTTP.
     endpoint=os.getenv("HG_SIMULATOR_BASE_URL","").rstrip("/")
@@ -102,7 +105,8 @@ async def simulator(request: Request, _=Depends(auth.admin)):
     started=time.monotonic()
     try:
         async with httpx.AsyncClient(transport=transport,base_url=endpoint or "http://internal",timeout=15) as client:
-            resp=await client.post("/v1/moderations",content=request.stream(),headers={"Authorization":"Bearer "+API_KEY,"Content-Type":"application/json"})
+            path="/v1/chat/completions" if guard else "/v1/moderations"
+            resp=await client.post(path,content=request.stream(),headers={"Authorization":"Bearer "+API_KEY,"Content-Type":"application/json"})
             try:
                 body=resp.json()
             except ValueError:

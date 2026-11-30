@@ -79,3 +79,38 @@ def test_related_keys_require_confirmed_account_and_personal_label():
         (4,10,"乙-K0123-Grok"),(5,10,"甲-K0123-ChatGpt-机器人")]]
     assert related_keys(keys,{"K0123":("甲","A")},{1:"K0123"})=={2:"K0123"}
 
+def test_roster_add_only_round_trip(db):
+    content = "工号,姓名,工作室\n新工号,新增人员,新工作室\n新工号,重复,其他\n甲,改名,其他"
+    with db.begin() as c:
+        preview = identity.import_csv(c, content, False, True)
+        assert not preview["errors"] and preview["skipped"] == 2
+        assert [row["name"] for row in preview["changes"]] == ["新增人员"]
+        assert not identity.import_csv(c, content + "\n坏行", True, True)["applied"]
+        assert identity.import_csv(c, content, True, True)["changes"] == preview["changes"]
+        assert identity.import_csv(c, content, True, True)["changes"] == []
+        assert identity.import_csv(c, "工号,工作室\n甲,其他", True, True)["skipped"] == 1
+        assert c.scalar(sa.select(identity.employees.c.studio).where(identity.employees.c.emp_no=="甲")) == "技术组"
+    exported = identity.export_roster().body.decode("utf-8-sig")
+    with db.begin() as c:
+        result = identity.import_csv(c, exported, True, True)
+        assert result["applied"] and result["skipped"] == 4 and not result["changes"]
+    person = identity.Employee(emp_no="新工号", name="手动编辑", studio="研发")
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as duplicate:
+        identity.employee(person, "create")
+    assert duplicate.value.status_code == 409
+    identity.employee(person, "edit")
+    assert "新工号,手动编辑,研发" in identity.export_roster().body.decode("utf-8-sig")
+    identity.delete_employee("甲")
+    with db.connect() as c:
+        assert not c.scalar(sa.select(identity.bindings.c.emp_no).where(identity.bindings.c.emp_no=="甲"))
+
+def test_two_column_add_only_preview_and_retry(db):
+    content = "\ufeff工号,工作室\r\n001,研发\r\n001,其他\r\n甲,其他\r\n"
+    with db.begin() as c:
+        preview = identity.import_csv(c, content, False, True)
+        assert preview["changes"] == [dict(action="新增", emp_no="001", name="001", before="", after="研发")]
+        assert preview["skipped"] == 2
+        assert not c.scalar(sa.select(identity.employees.c.name).where(identity.employees.c.emp_no=="001"))
+        assert identity.import_csv(c, content, True, True)["changes"] == preview["changes"]
+        assert identity.import_csv(c, content, True, True)["skipped"] == 3

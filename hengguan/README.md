@@ -1,8 +1,8 @@
-# 锦鲤AI中控台 v4.6.1
+# 锦鲤AI中控台 v4.6.2
 
 企业大模型池管理台。FastAPI 提供同源管理界面、统计 API 和 Sub2 审核模拟端点。独立 worker 从 PostgreSQL 的只读事务采集到应用专用 MySQL，按北京时间汇总。已在 Windows、Python 3.14、MySQL 5.6.51 和 PostgreSQL 18.7 实测。
 
-生产与测试入口、初始化密码、已有库账号恢复和回退流程见[4.6.1 部署验收与密码策略](../docs/中控台部署验收与密码策略.md)。
+生产与测试入口、初始化密码、已有库账号恢复和回退流程见[4.6.2 部署验收与密码策略](../docs/中控台部署验收与密码策略.md)。
 
 ## 本机使用
 
@@ -28,7 +28,7 @@ Invoke-RestMethod http://127.0.0.1:60287/health
 
 1. 创建**新的**专用 MySQL 数据库，名称以 `hengguan_` 开头，字符集为 utf8mb4，排序规则为 utf8mb4_bin。仅向应用账号授予该库的建表及读写权限。MySQL 连接字符串中用户名和密码中的保留字符需要 URL 编码。
 2. 用 `python -m pip install -r requirements.txt` 安装依赖。复制 `.env.example` 为 `.env`，填写至少 12 字符的管理员密码和模拟器密钥。可将 HG_DATABASE_URL 留空，登录后通过网页配置 MySQL。运行 `python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"` 得到新的 `HG_SECRET_KEY`，用于加密来源连接密码。配置应存放于受限目录或宿主机密钥管理系统。
-3. 执行启动脚本，或者在能够访问两个数据库的 Docker 宿主运行 `docker compose up --build -d`。首次启动创建应用表、运行 v2 员工用量索引升级，并在 hg_migrations 登记版本。Compose 绑定宿主回环地址，企业网络访问时由 TLS 反向代理提供入口，将 `HG_SECURE_COOKIE=1` 并保留原始 Host。4.6.1 已实测原生启动及 Compose 构建、健康检查与重建。
+3. 执行启动脚本，或者在能够访问两个数据库的 Docker 宿主运行 `docker compose up --build -d`。首次启动创建应用表、运行 v2 员工用量索引升级，并在 hg_migrations 登记版本。Compose 绑定宿主回环地址，企业网络访问时由 TLS 反向代理提供入口，将 `HG_SECURE_COOKIE=1` 并保留原始 Host。4.6.2 已实测原生启动及 Compose 构建、健康检查与重建。
 4. 在「平台管理」新增 PostgreSQL 来源，优先用具有 SELECT 权限的专用源账号和 `sslmode=verify-full`。在 PostgreSQL 内网环境可按实际证书配置选择连接模式。服务以只读事务检查 users、api_keys、groups、usage_logs 和审计表。暂停后历史数据仍可查询。
 5. 首次完整回补执行 `python -m hg.backfill 平台ID`。可选 `--priority-month 2026-09`。中断后原命令重跑，会跳过已核对的完整日期，按平台与事实 ID 去重。worker 约每分钟续采，跨天核对昨日，并滚动复查较早日期。按月查看覆盖日期、已核对天数及未识别用量。
 6. 用 `python -m hg.manage 账号 --role viewer --studio 工作室名称` 创建工作室只读账号，交互输入密码。用 `--role admin` 创建管理员；轮换已有账号密码使用 `--password-only`。轮换账号密码会注销旧会话。Web 管理员可修改来源、名册、归属及运营配置，查看者只能读取授权工作室的数据和导出。
@@ -67,7 +67,7 @@ python -m hg.prompt_extract example-platform --include "指定源用户名" "对
 
 ## Sub2 模拟审核
 
-服务提供 `POST /v1/moderations`（Bearer `SUB2_MOCK_KEY`）及 `GET /connection-info`。有效请求按设计返回通过结果。管理台可发送单条、批次和图文样本。配置 `SUB2_PUBLIC_BASE_URL` 可指定 Sub2 实际可达的入口。独立部署时可在管理台配置环境变量 `HG_SIMULATOR_BASE_URL`，将请求发送到独立服务；独立运行可用 `python -m uvicorn hg.moderation:app --host 127.0.0.1 --port 8765` 并向该进程注入相同 Bearer 密钥。
+Sub2 提示词审计的 Guard 节点使用中控台根地址作为 Base URL，模型名填写 `Qwen/Qwen3Guard-Gen-0.6B`，API Key 填写此部署的 `SUB2_MOCK_KEY`。Sub2 先以 `GET /v1/models` 探测模型，再用 `POST /v1/chat/completions` 发起扫描。模拟器返回 OpenAI Chat Completion，助手消息正文为两行 `Safety: Safe` 和 `Categories: None`。这是固定的协议联调结果。旧内容审核客户端仍可调用 `POST /v1/moderations`。配置 `SUB2_PUBLIC_BASE_URL` 可指定 Sub2 实际可达的入口。独立运行可用 `python -m uvicorn hg.moderation:app --host 127.0.0.1 --port 8765`，向该进程注入相同密钥，并在中控台将 `HG_SIMULATOR_BASE_URL` 指向其地址。
 
 ## 恢复和验收
 
