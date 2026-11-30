@@ -69,7 +69,12 @@ if [[ $action == deploy ]]; then init_env; fi
 [[ -f .env ]] || { echo '请先执行 deploy。' >&2; exit 1; }
 "${compose[@]}" config --quiet
 case "$action" in
-    deploy) "${compose[@]}" up --build -d ;;
+    deploy)
+        if command -v git >/dev/null && git rev-parse --show-toplevel >/dev/null 2>&1 && [[ -z "$(git status --porcelain -- .)" ]]; then
+            HG_BUILD_REVISION=$(git rev-parse HEAD)
+            export HG_BUILD_REVISION
+        fi
+        "${compose[@]}" up --build -d ;;
     restart) "${compose[@]}" stop worker; "${compose[@]}" up -d --no-deps --force-recreate web ;;
     status) "${compose[@]}" ps; health; exit ;;
 esac

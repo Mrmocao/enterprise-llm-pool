@@ -3,6 +3,7 @@ services:
     build: &console-build
       context: .
       args:
+        HG_BUILD_REVISION: ${HG_BUILD_REVISION:-unknown}
         PYTHON_BASE: ${HG_PYTHON_BASE:-python:3.13-slim}
     env_file: .env
     volumes: ["db-config:/app/runtime/config"]

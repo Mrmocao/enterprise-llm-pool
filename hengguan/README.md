@@ -1,8 +1,26 @@
-# 锦鲤AI中控台 v4.6.2
+# 锦鲤AI中控台 v4.7.0
 
 企业大模型池管理台。FastAPI 提供同源管理界面、统计 API 和 Sub2 审核模拟端点。独立 worker 从 PostgreSQL 的只读事务采集到应用专用 MySQL，按北京时间汇总。已在 Windows、Python 3.14、MySQL 5.6.51 和 PostgreSQL 18.7 实测。
 
 生产与测试入口、初始化密码、已有库账号恢复和回退流程见[4.6.2 部署验收与密码策略](../docs/中控台部署验收与密码策略.md)。
+
+## CentOS 在线更新
+
+管理员点击侧栏版本号或「管理 → 版本与更新」，可查看当前运行提交、GitHub 最新提交、上次检查时间和更新任务状态。当前发布渠道为私有仓库 `Mrmocao/enterprise-llm-pool` 的 `main` 分支，每个新提交都可部署。安装时会短暂重启 Web 和 worker。
+
+**首次启用。** 适用于从官方仓库克隆、使用随包 Compose 配置的 CentOS 部署。宿主机需有 Python 3.8+、运行中的 crond、crontab、Git 和支持 `up --wait` 的 Docker Compose v2。使用原部署账号，确保其在无交互情况下可读私有仓库并访问 Docker。SSH 只读部署密钥或宿主机的 Git 凭据管理器均可。若生产项目用自定义 Compose 项目名，请把原 `COMPOSE_PROJECT_NAME` 保存在该实例的 `.env` 中，以便定时任务定位相同的容器和数据卷。
+
+在原 Git 部署的 `hengguan/` 目录执行：
+
+```bash
+git pull --ff-only origin main
+bash scripts/deploy-centos.sh deploy
+python3 scripts/online-update.py --enable
+```
+
+启用命令为当前用户登记每分钟运行一次的任务。默认每五分钟检查 GitHub，自动安装初始关闭。管理员可点「更新并重启」安装页面显示的提交，或点「开启自动更新」，让后续新提交自动部署。页面在重启期间自动重连。ZIP 安装须先迁至 Git 检出目录，沿用原 Compose 项目名、配置卷和 `.env`，确认连接原业务库后再启用。首次迁移与备份步骤见[CentOS 生产升级手册](../衡观交付/锦鲤AI中控台-CentOS生产升级手册.md)。
+
+**失败处理。** 构建完成后才替换容器。启动失败时任务尝试用保存的上一组镜像和 Compose 配置重建两个服务。同一提交自动安装失败后等待管理员重试或新的提交。镜像回退只涉及服务进程，涉及数据库结构变化的发布仍需事先备份。检查 `runtime/online-update/updater.log`、`crontab -l` 和 `docker compose ps` 可定位失败。要停止托管，在页面关闭自动更新；要停止检查，可用 `crontab -e` 移除本实例的 `online-update.py` 行。
 
 ## 本机使用
 

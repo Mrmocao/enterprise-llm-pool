@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from . import analytics, auth, identity, source_api, ops_api, trends, period_audit, llm_settings
 from .db import engine, metadata, ROOT, setup_mode
-from . import database_api
+from . import database_api, updates
 from .recent_indexes import ensure_indexes
 from .moderation import moderate, connection_info, guard_models, guard_chat, GUARD_MODEL, API_KEY
 
@@ -53,12 +53,12 @@ async def lifespan(_):
         migrate()
     yield
 
-app=FastAPI(title="锦鲤AI中控台",version="4.6.2",lifespan=lifespan,docs_url=None,redoc_url=None)
+app=FastAPI(title="锦鲤AI中控台",version="4.7.0",lifespan=lifespan,docs_url=None,redoc_url=None)
 
 @app.middleware("http")
 async def response_policy(request, call_next):
     if setup_mode and request.url.path.startswith(("/api/", "/v1/", "/connection-info")) and request.url.path not in {
-        "/api/login", "/api/logout", "/api/me", "/api/database", "/api/database/test"
+        "/api/login", "/api/logout", "/api/me", "/api/database", "/api/database/test", "/api/updates", "/api/updates/check", "/api/updates/install", "/api/updates/auto"
     }:
         return JSONResponse({"detail":"请先配置中控台数据库并重启服务"},status_code=503)
     # Browser mutations must originate at the authenticated dashboard. The external
@@ -82,7 +82,7 @@ async def invalid_input(_, exc):
     # FastAPI's default validation output echoes submitted passwords.
     return JSONResponse(status_code=422,content={"detail":"参数无效："+"、".join(str(e["loc"][-1]) for e in exc.errors())})
 
-for router in (auth.router,database_api.router,identity.router,analytics.router,source_api.router,ops_api.router,trends.router,period_audit.router,llm_settings.router):
+for router in (auth.router,updates.router,database_api.router,identity.router,analytics.router,source_api.router,ops_api.router,trends.router,period_audit.router,llm_settings.router):
     app.include_router(router)
 
 app.add_api_route("/v1/moderations",moderate,methods=["POST"])

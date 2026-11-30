@@ -25,6 +25,8 @@ bash scripts/deploy-centos.sh deploy
 
 准备容器可访问的 MySQL 专库（库名以 `hengguan_` 开头，字符集 `utf8mb4`，排序规则 `utf8mb4_bin`）。登录后在「管理 → 中控台数据库」测试并保存连接，在服务器的 `hengguan/` 下执行 `bash scripts/deploy-centos.sh restart`。执行 `bash scripts/deploy-centos.sh status` 可检查状态：`setup` 表示等待配置，`ok` 表示 Web 已连接应用库。随后在「平台管理」登记 Sub2API 的只读 PostgreSQL 来源。
 
+需要从网页检查并自动安装新版本时，请在首次升级后[启用 CentOS 在线更新](hengguan/README.md#centos-在线更新)。
+
 已有 Git 部署在原 `hengguan/` 目录执行 `git pull --ff-only` 和 `bash scripts/deploy-centos.sh deploy` 即可更新。沿用原目录、`.env` 和 Compose 配置卷；切换服务器时还需迁移或重新连接原业务库。
 
 ## 在 Windows 上首次运行中控台

@@ -7,6 +7,8 @@ COPY hg ./hg
 COPY web ./web
 COPY skills ./skills
 RUN mkdir -p /app/runtime/config && chown -R hengguan /app/runtime
+ARG HG_BUILD_REVISION=unknown
+LABEL org.opencontainers.image.revision=$HG_BUILD_REVISION
 USER hengguan
 EXPOSE 60287
 CMD ["python","-m","uvicorn","hg.main:app","--host","0.0.0.0","--port","60287","--no-access-log"]

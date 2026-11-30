@@ -1,12 +1,12 @@
 "use strict";
-const managementPages=["platforms","roster","simulator","rules","database","settings"];
-const views={overview,usage,monthly,users,audit,alerts,reports,platforms,roster,simulator,rules,database,settings};
+const managementPages=["platforms","roster","simulator","rules","database","settings","updates"];
+const views={updates:updatesPage,overview,usage,monthly,users,audit,alerts,reports,platforms,roster,simulator,rules,database,settings};
 function sideNav(){
   const group=items=>items.map(key=>'<a class="nav" title="'+pages[key][0]+'" href="#'+key+'" '+(state.page===key?'aria-current="page"':'')+'>'+ic(pages[key][1])+'<span>'+pages[key][0]+'</span></a>').join("");
   const navigation=state.me.setup
-    ? '<div class="navcap">首次配置</div>'+group(["database"])
+    ? '<div class="navcap">首次配置</div>'+group(["database","updates"])
     : '<div class="navcap">工作台</div>'+group(["overview","usage","monthly","users"])+'<div class="navcap">审计与运营</div>'+group(["audit","alerts","reports"])+(isAdmin()?'<div class="navcap">管理</div>'+group(managementPages):'');
-  $("#side").innerHTML='<div class="brand"><div class="logo">'+ic("logo",26)+'</div><div><strong>锦鲤AI中控台</strong><small>v'+esc(document.querySelector('meta[name="application-version"]').content)+'</small></div></div><div class="workspace">'+ic("layers",16)+'<span>'+esc(instanceLabel())+'</span></div><nav>'+navigation+'</nav><div class="bottom"><span class="avatar">'+esc(state.me.username.slice(0,1))+'</span><div><strong>'+esc(state.me.username)+'</strong><small>'+(isAdmin()?"平台管理员":"工作室查看者")+'</small></div></div>';
+  $("#side").innerHTML='<div class="brand"><div class="logo">'+ic("logo",26)+'</div><div><strong>锦鲤AI中控台</strong><small>'+(isAdmin()?'<a href="#updates" aria-label="版本与更新">v'+esc(deployment.version || document.querySelector('meta[name="application-version"]').content)+'<span data-version-notice>'+availableUpdate+'</span></a>':'v'+esc(deployment.version || document.querySelector('meta[name="application-version"]').content))+'</small></div></div><div class="workspace">'+ic("layers",16)+'<span>'+esc(instanceLabel())+'</span></div><nav>'+navigation+'</nav><div class="bottom"><span class="avatar">'+esc(state.me.username.slice(0,1))+'</span><div><strong>'+esc(state.me.username)+'</strong><small>'+(isAdmin()?"平台管理员":"工作室查看者")+'</small></div></div>';
   $("#top").innerHTML='<button class="menu" data-action="menu" aria-label="打开导航" aria-controls="side" aria-expanded="false">'+ic("menu")+'</button><span class="muted">工作空间</span><i>/</i><span>'+pages[state.page][0]+'</span><span class="grow"></span><span class="demo"><i class="dot"></i>'+esc(state.me.studio||"企业工作空间")+'</span>'+(state.me.setup?'':'<a class="bell" href="#alerts" aria-label="查看告警">'+ic("bell")+'</a>')+button("退出","logout","","link");
 }
 async function loadPage(){
@@ -49,7 +49,7 @@ function showLogin(){
 }
 function route(){
   let p=location.hash.slice(1)||"overview";if(!Object.hasOwn(pages,p))p="overview";
-  if(state.me?.setup && p!=="database"){location.replace("#database");return;}
+  if(state.me?.setup && !["database","updates"].includes(p)){location.replace("#database");return;}
   if(state.me&&!isAdmin()&&managementPages.includes(p)){location.replace("#overview");return;}
   if($("#dialog").open)$("#dialog").close();
   state.page=p;if(state.me)loadPage();
@@ -62,6 +62,7 @@ document.addEventListener("click",async e=>{
   const a=t.dataset.action,v=t.dataset.value;
   t.disabled=true;
   try{
+    if(a.startsWith("update-")){await updateAction(a,v);return;}
     if(a==="logout"){await api("logout","POST",{});state.me=null;state.data=null;showLogin();return;}
     if(a==="menu"){setMobileNav(true);return;}
     if(a==="retry"){await loadPage();return;}
