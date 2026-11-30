@@ -113,7 +113,7 @@ function bindingImportForm(){
 function simulator(){
   const d=state.data;
   const form='<form data-form="simulator" class="formgrid">'+field("Guard 模型",input("model",d.model,"text","required"))+field("用户消息",'<textarea name="message" rows="4" required>Hello</textarea>')+'<p class="error form-error"></p><button class="btn primary">发送 Guard 请求</button></form>';
-  return heading("模拟 Qwen3Guard 协议回包。有效请求固定返回 Safe，仅供联调。")+'<div class="simContent"><div class="grid">'+panel("模拟请求",form)+panel("实际响应",'<div id="sim-result" aria-live="polite">'+empty("发送请求后查看 HTTP 状态及 JSON")+'</div>')+'</div>'+panel("Sub2 Guard 节点配置",table(["参数","配置"],[["Base URL",esc(d.base_url)],["模型名称",esc(d.model)],["API Key",esc(d.auth)],["请求端点",esc(d.endpoint)]]))+'</div>';
+  return heading("模拟 Qwen3Guard 协议回包。有效请求固定返回 Safe，仅供联调。")+'<div class="simContent"><div class="grid">'+panel("模拟请求",form)+panel("实际响应",'<div id="sim-result" aria-live="polite">'+empty("发送请求后查看 HTTP 状态及 JSON")+'</div>')+'</div>'+panel("Sub2 Guard 节点配置",table(["参数","配置"],[["Base URL",esc(d.base_url)],["模型名称",esc(d.model)],["API Key",esc(d.auth)],["总超时","3000 毫秒"],["单片上限","4000 个 Unicode 字符"],["请求端点",esc(d.endpoint)]]))+'</div>';
 }
 async function adminAction(action,v){
   const platform=()=>state.data.items.find(x=>String(x.id)===v);

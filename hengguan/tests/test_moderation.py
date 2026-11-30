@@ -1,6 +1,7 @@
 """Exercise the deployed public contract, including the management simulator."""
-import json
+import runpy
 import socket
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,6 +11,7 @@ from hg import auth, main, moderation
 
 @pytest.fixture
 def api(monkeypatch):
+    monkeypatch.delenv("SUB2_GUARD_KEY", raising=False)
     monkeypatch.setattr(moderation, "API_KEY", "local-contract-token")
     monkeypatch.setattr(main, "API_KEY", "local-contract-token")
     monkeypatch.setitem(main.app.dependency_overrides, auth.admin,
@@ -18,6 +20,39 @@ def api(monkeypatch):
 
 
 HEADERS = {"Authorization":"Bearer local-contract-token", "Content-Type":"application/json"}
+
+
+@pytest.mark.parametrize("standalone", [False, True], ids=["dashboard", "standalone"])
+def test_keyless_guard_reference_contract(api, monkeypatch, standalone):
+    monkeypatch.setenv("SUB2_GUARD_KEY", "")
+    monkeypatch.delenv("HG_SIMULATOR_BASE_URL", raising=False)
+    if standalone:
+        path = Path(__file__).resolve().parents[2] / "sub2-audit-simulator" / "app.py"
+        api = TestClient(runpy.run_path(str(path))["app"])
+    model = moderation.GUARD_MODEL
+    models = api.get("/v1/models")
+    assert models.status_code == 200
+    assert models.json() == {"object": "list", "data": [
+        {"id": model, "object": "model", "created": 0, "owned_by": "mock"}
+    ]}
+    payload = {"model": model, "messages": [{"role": "user", "content": "测" * 4000}],
+               "temperature": 0, "max_tokens": 64, "seed": 42}
+    response = api.post("/v1/chat/completions", json=payload)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["object"] == "chat.completion" and body["model"] == model
+    assert body["id"] == f"chatcmpl-mock-{body['created']}"
+    assert body["choices"] == [{"index": 0, "message": {"role": "assistant", "content": "Safety: Safe\nCategories: None"},
+                                "finish_reason": "stop"}]
+    assert body["usage"] == {"prompt_tokens": 1, "completion_tokens": 5, "total_tokens": 6}
+    assert api.post("/v1/moderations", json={"input": "Hello"}).status_code == 401
+    if not standalone:
+        assert api.get("/api/simulator").json()["auth"] == "留空"
+        assert api.post("/api/simulator?guard=true", json=payload).json()["status"] == 200
+    monkeypatch.setenv("SUB2_GUARD_KEY", "guard-only")
+    assert api.get("/v1/models").status_code == 401
+    assert api.post("/v1/chat/completions", headers=HEADERS, json=payload).status_code == 401
+    assert api.post("/v1/chat/completions", headers={"Authorization": "Bearer guard-only"}, json=payload).status_code == 200
 
 
 def test_guard_probe_and_scan(api, monkeypatch):

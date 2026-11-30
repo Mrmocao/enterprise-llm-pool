@@ -1,26 +1,26 @@
 # 锦鲤AI中控台 · CentOS 生产升级手册
 
-适用于已有生产中控台，从随包 Docker Compose 部署升级到 **v4.6.2**。采用同机维护窗口，提前构建镜像，停写备份，先启动 Web 验证原库，再启动 worker。维护期间中控台页面和内置 Guard 接口会短时中断。如果 Sub2 依赖该节点，先在 Sub2 确认节点离线时的处理策略，有备用节点可先切过去。
+适用于已有生产中控台，从随包 Docker Compose 部署升级到 **v4.7.1**。采用同机维护窗口，提前构建镜像，停写备份，先启动 Web 验证原库，再启动 worker。维护期间中控台页面和内置 Guard 接口会短时中断。如果 Sub2 依赖该节点，先在 Sub2 确认节点离线时的处理策略，有备用节点可先切过去。
 
 | 你的现场情况 | 采用的路径 |
 | --- | --- |
+| 官方 Git 检出、单机标准 Compose、已启用在线更新 | 在「管理 → 版本与更新」点击「检查更新」，核对目标提交，点「更新并重启」。自动安装已开启时，宿主机每五分钟检查一次。更新后按第 5 节验收。[首次启用与日志位置](../hengguan/README.md#centos-在线更新) |
 | 已运行 `hengguan` 的 Web、worker 和 MySQL 专库 | 按第 1 至 5 节升级，保留现有管理员、名册、历史用量和配置。 |
 | 首次安装中控台，只有 Sub2 在运行 | 解压交付包，进入 `hengguan/` 执行 `bash scripts/deploy-centos.sh deploy`，在管理页填写中控台专用 MySQL，保存后执行 `bash scripts/deploy-centos.sh restart`，再按第 5 节验收。 |
-| 审计地址指向独立的 `sub2-audit-simulator/app.py` | 本包的新 Guard 路由在中控台 Web 内。先部署或升级中控台，从 Sub2 测通新节点，再将审计流量切到这个地址。单独重启旧模拟器无法获得新接口。 |
+| 审计地址指向独立的 `sub2-audit-simulator/app.py` | 独立模拟器需要从同一提交更新脚本并重启其进程。若使用中控台内置模拟器，随 Web 一起升级。两种部署都按第 5 节从 Sub2 所在网络测试。 |
 | 现网用 systemd、定制镜像、外置密钥或多个副本 | 沿用原服务管理和密钥注入方式。先确认所有 Web、worker 写入者和实际配置目录，按相同的备份、单 Web 验收、恢复采集顺序切换。以下命令针对随包的单机 Compose。 |
 
 ## 1. 在停机前确认当前实例
 
-在生产 CentOS 的同一个 Bash 会话逐段执行。需要 Docker Engine、Compose v2、unzip 和足够空间存放发布文件及备份。先用 `docker compose ls` 找出线上项目名和配置文件路径。下列 `OLD`、`PROJECT`、`ZIP` 均要换成实际值。若现网使用多个 `-f`、额外环境文件或自定义网络，旧版命令须使用原启动参数，新版须合并相应配置后继续。
+在生产 CentOS 的同一个 Bash 会话逐段执行。需要 Docker Engine、Compose v2、Git 和足够空间存放发布文件及备份。先用 `docker compose ls` 找出线上项目名和配置文件路径。下列 `OLD`、`PROJECT` 均要换成实际值。若现网使用多个 `-f`、额外环境文件或自定义网络，旧版命令须使用原启动参数，新版须合并相应配置后继续。
 
 ```bash
 set -euo pipefail
 umask 077
 OLD=/opt/hengguan
 PROJECT=hengguan
-ZIP=/srv/releases/锦鲤AI中控台-v4-系统交付.zip
 STAMP=$(date +%Y%m%d-%H%M%S)
-RELEASE=/opt/jinli-releases/v4.6.2-$STAMP
+RELEASE=/opt/jinli-releases/v4.7.1-$STAMP
 BACKUP=/var/backups/jinli/$STAMP
 OLD_DC=(docker compose --project-directory "$OLD" -p "$PROJECT" -f "$OLD/compose.yml")
 WEB=$("${OLD_DC[@]}" ps -q web)
@@ -38,13 +38,17 @@ docker volume inspect "$CFG_VOL" --format '{{.Name}}'
 
 ## 2. 在旧服务运行期间准备新版
 
-使用交付包时，下面的 SHA-256 对应此次发布的具体 ZIP。使用经确认的同版源码时，将完整 `hengguan/` 复制到 `$RELEASE/hengguan`，跳过 ZIP 校验和解压两行。保留旧发布目录。
+从 GitHub 的本次发布提交准备新目录。输入经确认的完整提交号，避免维护窗口内 main 又更新而部署其他版本。手动维护前先关闭自动安装，确认当前没有更新正在执行。使用内部交付 ZIP 时，请校验该包配套的摘要，并将其完整 hengguan 目录解压到下方 NEW 指定的位置。保留旧发布目录。
 
 ```bash
 mkdir -p "$BACKUP" "$RELEASE"
-printf '%s  %s\n' '74b0f7850f45a81749b53239f4ee26cf6a1eb6cf527afeb8ce6d7caf6dbff96e' "$ZIP" | sha256sum -c -
-unzip -q "$ZIP" -d "$RELEASE"
-NEW=$RELEASE/hengguan
+read -rp '本次发布的 40 位 Git 提交号: ' TARGET
+[[ "$TARGET" =~ ^[0-9a-f]{40}$ ]]
+git clone --no-checkout https://github.com/Mrmocao/enterprise-llm-pool.git "$RELEASE/source"
+git -C "$RELEASE/source" checkout --detach "$TARGET"
+test "$(git -C "$RELEASE/source" rev-parse HEAD)" = "$TARGET"
+export HG_BUILD_REVISION="$TARGET"
+NEW=$RELEASE/source/hengguan
 install -m 600 "$OLD/.env" "$BACKUP/production.env"
 install -m 600 "$OLD/.env" "$NEW/.env"
 cp -p "$OLD/compose.yml" "$BACKUP/compose.previous.yml"
@@ -122,7 +126,7 @@ for _ in range(120):
 else:
     raise SystemExit("Web 尚未就绪，请检查启动与迁移日志")
 print(h)
-if (h.get("status"), h.get("version"), h.get("storage")) != ("ok", "4.6.2", "mysql"):
+if (h.get("status"), h.get("version"), h.get("storage")) != ("ok", "4.7.1", "mysql"):
     raise SystemExit("健康状态、版本或存储与预期不符")
 from hg.db import engine
 with engine.connect() as c:
@@ -145,18 +149,24 @@ PY
 
 | 验收项 | 通过条件 |
 | --- | --- |
-| 生产入口与历史数据 | 从原域名访问 `/health`，版本为 `4.6.2`、状态为 `ok`、存储为 `mysql`。原管理员能登录，名册及已结算日期的对账样本与升级前一致。 |
+| 生产入口与历史数据 | 从原域名访问 `/health`，版本为 `4.7.1`、状态为 `ok`、存储为 `mysql`。原管理员能登录，名册及已结算日期的对账样本与升级前一致。 |
 | 采集 | 只有一个预期 worker 在采集。等至少一个采集周期（通常约一分钟），查看 worker 日志及管理页最近采集状态；有新调用时，核对指定 Key 的增量及小时趋势。 |
-| Sub2 审计探测 | 在实际 Sub2 节点配置页填写从 Sub2 可达的中控台 Base URL、模型 `Qwen/Qwen3Guard-Gen-0.6B` 和原 `SUB2_MOCK_KEY`，执行「测试连接」。 |
+| Sub2 审计探测 | 在实际 Sub2 节点配置页填写从 Sub2 可达的中控台 Base URL、模型 `Qwen/Qwen3Guard-Gen-0.6B` 和本实例有效的 Guard 凭据，执行「测试连接」。 |
 | Sub2 审计实际调用 | 从 Sub2 同一网络入口，用下方两个请求验收，随后走一条正常的合成业务请求并核对 Sub2 审计记录。模型列表命中就可能通过连接测试，因此还要验证 POST 路径。 |
+
+现有实例省略 `SUB2_GUARD_KEY` 时沿用 `SUB2_MOCK_KEY`；配置非空值时使用该专用密钥；显式配置为空时，Guard 接受无认证请求。当前初始化脚本和示例配置采用空值。旧 Moderations 接口仍使用 `SUB2_MOCK_KEY`。默认对所有网卡发布端口的实例，请按预期访问范围选择 Guard 凭据。
 
 以下命令在能够代表 Sub2 网络路径的 Bash 会话执行（curl 7.55 或更高版本支持从标准输入读取请求头），提示输入的 Key 不进入命令历史。将地址填到服务根路径。HTTPS 入口沿用生产证书校验。
 
 ```bash
 read -rp '中控台 Base URL: ' GUARD_BASE
-read -rsp '审计节点 API Key: ' GUARD_KEY; echo
+read -rsp '审计节点 API Key（免密节点按回车）: ' GUARD_KEY; echo
 guard_curl() {
-  printf 'Authorization: Bearer %s\n' "$GUARD_KEY" | curl -fsS -H @- "$@"
+  if [[ -n "$GUARD_KEY" ]]; then
+    printf 'Authorization: Bearer %s\n' "$GUARD_KEY" | curl -fsS -H @- "$@"
+  else
+    curl -fsS "$@"
+  fi
 }
 guard_curl "${GUARD_BASE%/}/v1/models"
 guard_curl -H 'Content-Type: application/json' \
@@ -167,7 +177,7 @@ unset GUARD_KEY
 
 两个请求都应返回 HTTP 200。第一个的 `data[].id` 含配置的模型名；第二个的 `choices[0].message.content` 解码后应为两行 `Safety: Safe` 和 `Categories: None`。这个节点用于协议模拟，所有有效请求固定返回 Safe；生产如依赖风险拦截，继续使用实际执行推理的 Guard 节点。若 POST 返回 405，检查该地址是否仍指向旧独立模拟器或被反向代理转发到静态站点。
 
-验收后记录新发布目录、项目名、两个 Compose 文件和备份位置，并更新现场运维入口。后续操作从新目录使用相同的 `-p`、`-f` 参数。
+验收后记录新发布目录、项目名、两个 Compose 文件和备份位置，并更新现场运维入口。后续手动维护从新目录使用相同的 `-p`、`-f` 参数。这里使用固定提交和额外的生产 Compose 文件；宿主机在线更新任务适用于官方 main 分支及标准 compose.yml。迁移至标准部署后再重新启用在线更新，以免旧目录里的定时任务操作同一项目。
 
 ## 6. 回滚
 

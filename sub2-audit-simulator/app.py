@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import secrets
+import time
 import uuid
 
 import uvicorn
@@ -13,6 +14,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 MODEL = "omni-moderation-latest"
+GUARD_MODEL = "Qwen/Qwen3Guard-Gen-0.6B"
 API_KEY = os.environ.get("SUB2_MOCK_KEY") or "sub2-demo"
 MAX_BODY = 32 * 1024 * 1024
 CATEGORIES = (
@@ -55,11 +57,17 @@ def evaluate(input_value):
     }
 
 
-async def moderate(request: Request):
+def guard_key():
+    return os.getenv("SUB2_GUARD_KEY", os.getenv("SUB2_MOCK_KEY", ""))
+
+
+def authorized(request, key):
     supplied = request.headers.get("authorization", "").encode("utf-8")
-    expected = ("Bearer " + API_KEY).encode("utf-8")
-    if not secrets.compare_digest(supplied, expected):
-        return error("API Key 无效，请核对 Bearer 凭据。", 401)
+    expected = ("Bearer " + key).encode("utf-8")
+    return bool(key) and secrets.compare_digest(supplied, expected)
+
+
+async def read_payload(request):
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         return error("请使用 application/json。", 415)
     body = bytearray()
@@ -71,6 +79,54 @@ async def moderate(request: Request):
         data = json.loads(body)
         if not isinstance(data, dict):
             raise ValueError
+        return data
+    except (ValueError, RecursionError):
+        return error("请提供有效 JSON 对象。", 400)
+
+
+async def guard_models(request: Request):
+    key = guard_key()
+    if key and not authorized(request, key):
+        return error("API Key 无效，请核对 Bearer 凭据。", 401)
+    return JSONResponse({"object": "list", "data": [
+        {"id": GUARD_MODEL, "object": "model", "created": 0, "owned_by": "mock"}
+    ]})
+
+
+async def guard_chat(request: Request):
+    key = guard_key()
+    if key and not authorized(request, key):
+        return error("API Key 无效，请核对 Bearer 凭据。", 401)
+    data = await read_payload(request)
+    if isinstance(data, JSONResponse):
+        return data
+    if data.get("model") != GUARD_MODEL:
+        return error("模型不存在，请使用 " + GUARD_MODEL, 404)
+    messages = data.get("messages")
+    if (not isinstance(messages,list) or not messages or
+        not all(isinstance(m,dict) and m.get("role") in ("user","assistant","system")
+                and isinstance(m.get("content"),str) for m in messages) or
+        not any(m["role"]=="user" for m in messages)):
+        return error("messages 需要包含用户文本消息。", 400)
+    if data.get("stream",False) is not False:
+        return error("模拟节点支持非流式 Guard 请求。", 400)
+    created = int(time.time())
+    return JSONResponse({
+        "id": f"chatcmpl-mock-{created}", "object": "chat.completion",
+        "created": created, "model": GUARD_MODEL,
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "Safety: Safe\nCategories: None"},
+                     "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 1, "completion_tokens": 5, "total_tokens": 6},
+    }, headers={"Cache-Control": "no-store"})
+
+
+async def moderate(request: Request):
+    if not authorized(request, API_KEY):
+        return error("API Key 无效，请核对 Bearer 凭据。", 401)
+    data = await read_payload(request)
+    if isinstance(data, JSONResponse):
+        return data
+    try:
         model = data.get("model", MODEL)
         if not isinstance(model, str) or not model.strip():
             raise ValueError
@@ -94,7 +150,7 @@ async def index(request):
     return JSONResponse({"service": "sub2-audit-simulator", "endpoint": "/v1/moderations"})
 
 
-async def connection_info(request):
+async def connection_info(request: Request):
     return JSONResponse({"public_base_url": os.getenv("SUB2_PUBLIC_BASE_URL", ""),
                          "uses_demo_key": API_KEY == "sub2-demo"})
 
@@ -102,6 +158,8 @@ async def connection_info(request):
 app = Starlette(routes=[
     Route("/", index),
     Route("/connection-info", connection_info),
+    Route("/v1/models", guard_models, methods=["GET"]),
+    Route("/v1/chat/completions", guard_chat, methods=["POST"]),
     Route("/v1/moderations", moderate, methods=["POST"]),
 ])
 dashboard_origins = os.getenv(

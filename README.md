@@ -6,10 +6,10 @@
 | --- | --- | --- |
 | `hengguan/` | 中控台 Web、采集 worker、报表、审计和测试 | [部署与操作手册](hengguan/README.md) |
 | `sub2api-main/` | Sub2API 网关源码快照，含 Go 后端、Vue 前端、提示词审计及数据库迁移 | [网关说明](sub2api-main/README_CN.md) · [许可证](sub2api-main/LICENSE) |
-| `sub2-audit-simulator/` | 可单独启动的 OpenAI Moderations 兼容模拟端点，用于验证调用方的认证、请求格式和响应解析 | [服务入口](sub2-audit-simulator/app.py) |
+| `sub2-audit-simulator/` | 可单独启动的 Qwen3Guard 和 OpenAI Moderations 兼容模拟端点，用于验证调用方的认证、请求格式和响应解析 | [服务入口](sub2-audit-simulator/app.py) |
 | `衡观交付/2026-11-25-v4/` | v4 产品设计、冻结原型和模拟数据，可用于月报回归 | [产品原型说明](衡观交付/2026-11-25-v4/产品原型说明.md) |
 
-4.6.1 的生产切换步骤、账号恢复、版本回退和实测记录见[中控台部署验收与密码策略](docs/中控台部署验收与密码策略.md)。
+当前版本 **v4.7.1** 支持单独配置 Guard 联调凭据。生产升级前请核对现有实例的监听地址、配置卷、MySQL 专库及节点凭据。[CentOS 生产升级手册](衡观交付/锦鲤AI中控台-CentOS生产升级手册.md) · [账号恢复与历史验收记录](docs/中控台部署验收与密码策略.md)
 
 ## 在 CentOS 上部署中控台
 

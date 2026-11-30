@@ -49,6 +49,7 @@ HG_SECRET_KEY=$key
 HG_ADMIN_USERNAME=admin
 HG_ADMIN_PASSWORD=$password
 SUB2_MOCK_KEY=$simulator_key
+SUB2_GUARD_KEY=
 ENV
     # Publish a complete file atomically; preserve a concurrent deploy's file.
     if ln -- "$tmp_env" .env; then
