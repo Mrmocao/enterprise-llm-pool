@@ -80,6 +80,20 @@ def scope(conn, pid):
     return signature, users, keys, selected
 
 
+def discover_targets(pg, predicate="TRUE"):
+    """Discover snapshot username and Key pairs without requiring local bindings."""
+    rows = list(pg.execute(f"""
+        SELECT DISTINCT username_snapshot, api_key_name_snapshot
+          FROM public.prompt_audit_events
+         WHERE {predicate}
+           AND full_prompt <> ''
+           AND POSITION(%(sep)s IN full_prompt) > 0
+           AND NULLIF(BTRIM(username_snapshot), '') IS NOT NULL
+           AND NULLIF(BTRIM(api_key_name_snapshot), '') IS NOT NULL
+    """, {"sep": SEPARATOR}))
+    return [(row["username_snapshot"], row["api_key_name_snapshot"]) for row in rows]
+
+
 def prepare_progress(conn,pid,token):
     from . import source as s
     from .prompt_results import results
@@ -109,7 +123,6 @@ def extracted_query(predicate):
                      NULLIF(BTRIM(SPLIT_PART(e.full_prompt, %(sep)s, 1)), '') AS user_prompt
                 FROM public.prompt_audit_events e
                WHERE {predicate}
-                 AND (e.user_id = ANY(%(users)s) OR e.api_key_id = ANY(%(keys)s))
                  AND EXISTS (SELECT 1 FROM unnest(%(selected_users)s::text[],%(selected_keys)s::text[])
                       AS chosen(username,key_name) WHERE chosen.username=e.username_snapshot
                       AND chosen.key_name=e.api_key_name_snapshot)
@@ -125,7 +138,7 @@ def sync_range(pg,conn,pid,users,keys,selected,predicate,params,local_range):
     # longer satisfy filters on a day replay.
     changed = set(conn.scalars(sa.select(sql_prompts.c.digest).distinct().where(condition)))
     conn.execute(sql_prompts.delete().where(condition))
-    if not selected or not (users or keys):
+    if not selected:
         rebuild(conn, pid, changed)
         return 0
     rows = []
@@ -152,8 +165,19 @@ def ingest(pg,pid,token,schema,*,day=None,batch_size=1000,max_batches=None):
     with s.engine.begin() as conn:
         state,users,keys,selected = prepare_progress(conn,pid,token)
         if not selected:
-            s.record_state(conn,pid,STREAM,"not_configured")
-            return {"matched":0,"scanned":0,"supported":True,"targets":0}
+            discovered = discover_targets(pg)
+            if discovered:
+                rows = []
+                for username, key_name in discovered:
+                    selector = hashlib.sha256(json.dumps(
+                        [username,key_name], ensure_ascii=False).encode()).hexdigest()
+                    rows.append(dict(platform_id=pid, selector=selector,
+                                     username=username, api_key_name=key_name))
+                s.upsert(conn,targets,rows)
+                state,users,keys,selected = prepare_progress(conn,pid,token)
+            else:
+                s.record_state(conn,pid,STREAM,"not_configured")
+                return {"matched":0,"scanned":0,"supported":True,"targets":0}
     after = 0 if day else state["cursor"]
     batches = matched = scanned = 0
     params = {"n":min(batch_size,1000)}

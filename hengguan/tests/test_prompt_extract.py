@@ -24,6 +24,8 @@ class Pg:
         if "max(id) AS last_id" in query:
             ids=[n for n in (1,2,3) if n>params["after"]][:params["n"]]
             return Results([dict(last_id=max(ids,default=None),water=self.when,scanned=len(ids))])
+        if "SELECT DISTINCT username_snapshot" in query:
+            return Results([])
         assert "NULLIF(BTRIM(SPLIT_PART" in query and "user_prompt !~*" in query
         assert params["sep"] == "\n\nYou are Codex"
         assert params["users"]==[] and params["keys"]==[8]

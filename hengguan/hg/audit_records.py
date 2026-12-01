@@ -25,9 +25,11 @@ def grouped_results(user):
         sa.func.max(r.last_at).label("last_at")).select_from(join).where(employees.c.emp_no.is_not(None))
     if user["role"] != "admin":
         groups = groups.where(employees.c.studio == user["studio"])
+    else:
+        groups = groups.where(sa.or_(employees.c.emp_no.is_not(None), owner.is_(None)))
     g = groups.group_by(owner, r.identity_hash).subquery()
     return sa.select(g, employees.c.name, r.platform_id, r.username, r.api_key_name, r.text).select_from(
-        g.join(results, g.c.id == r.id).join(employees, employees.c.emp_no == g.c.owner)
+        g.join(results, g.c.id == r.id).outerjoin(employees, employees.c.emp_no == g.c.owner)
     ).order_by(g.c.last_at.desc(), g.c.id)
 
 
@@ -61,7 +63,7 @@ def questions(q: str = Query("", max_length=160), offset: int = Query(0, ge=0), 
             stream.close()
         if not rows and not term and not offset and user["role"]=="admin":
             if not c.scalar(sa.select(targets.c.selector).limit(1)):
-                return {"rows":[],"more":False,"empty_reason":"还没有配置提问采集范围。请为来源平台配置源用户名和 Key 名称组合，并确认人员绑定后补采。"}
+                return {"rows":[],"more":False,"empty_reason":"来源平台暂未采集到可提取的用户提问，请检查源库审计表和采集任务状态。"}
     return {"rows":rows[:PAGE],"more":len(rows)>PAGE}
 
 
