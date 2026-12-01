@@ -11,6 +11,7 @@ from hg.identity import employees,bindings
 from hg.source import usage,audit_events
 from hg.db import metadata
 from hg.prompt_extract import sql_prompts
+from hg.prompt_results import backfill_local
 import hashlib
 
 def test_recent_scoped_evidence_and_latest_use(tmp_path,monkeypatch):
@@ -42,6 +43,7 @@ def test_recent_scoped_evidence_and_latest_use(tmp_path,monkeypatch):
         for n,d,k,q in ((1,-14,2,"一"),(2,1,2,"一"),(3,2,2,"二"),(4,3,2,"三"),(5,4,2,"三"),(6,9,2,"一"),(7,10,3,secret)):
             c.execute(sql_prompts.insert().values(platform_id="p",source_id=n,user_id=2,key_id=k,username="账号",api_key_name="key",
                 at=start+timedelta(days=d,microseconds=n),text=q,digest=hashlib.sha256(q.encode()).hexdigest()))
+        backfill_local(c)
         c.execute(pa.confirmations.insert().values(platform_id="p",event_id=6,owner="one",
             reviewer="admin",updated=datetime(2026,11,26),text="一",digest=ops.extract_prompt(
                 [{"role":"user","content":"一"}])["digest"]))

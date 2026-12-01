@@ -1,6 +1,6 @@
 "use strict";
-const managementPages=["platforms","roster","simulator","rules","database","settings","updates"];
-const views={updates:updatesPage,overview,usage,monthly,users,audit,alerts,reports,platforms,roster,simulator,rules,database,settings};
+const managementPages=["accountPool","platforms","roster","simulator","rules","database","settings","updates"];
+const views={accountPool:accountPoolPage,updates:updatesPage,overview,usage,monthly,users,audit,alerts,reports,platforms,roster,simulator,rules,database,settings};
 function sideNav(){
   const group=items=>items.map(key=>'<a class="nav" title="'+pages[key][0]+'" href="#'+key+'" '+(state.page===key?'aria-current="page"':'')+'>'+ic(pages[key][1])+'<span>'+pages[key][0]+'</span></a>').join("");
   const navigation=state.me.setup
@@ -16,6 +16,12 @@ async function loadPage(){
   document.body.classList.remove("signedout");
   if($("#side").classList.contains("open"))setMobileNav(false);
   sideNav();
+  if(p==="audit" && ["questions","raw"].includes(state.auditPeriod)){
+    state.data={};
+    render();
+    await openRecordSearch();
+    return;
+  }
   $("#app").innerHTML=heading("")+panel("正在读取数据",'<div class="sub" role="status">加载中…</div>');
   const periodParams=new URLSearchParams({period:state.auditPeriod});
   if(state.auditPeriod==="day" && state.auditDay)periodParams.set("start_day",state.auditDay);
@@ -62,12 +68,13 @@ document.addEventListener("click",async e=>{
   const a=t.dataset.action,v=t.dataset.value;
   t.disabled=true;
   try{
+    if(a==="poolDetail"){showPoolAccount(Number(v));return;}
     if(a.startsWith("update-")){await updateAction(a,v);return;}
     if(a==="logout"){await api("logout","POST",{});state.me=null;state.data=null;showLogin();return;}
     if(a==="menu"){setMobileNav(true);return;}
     if(a==="retry"){await loadPage();return;}
     if(monitorAction(a,v,t))return;
-    if(analyticsAction(a,v))return;
+    if(await analyticsAction(a,v))return;
     if(await opsAction(a,v,t))return;
     await adminAction(a,v);
   } catch(err){notice(err.message);}finally{t.disabled=false;}
@@ -84,6 +91,7 @@ document.addEventListener("keydown",e=>{
 document.addEventListener("change",async e=>{
   const t=e.target;
   try{
+    if(t.closest(".pool-filters")){updatePoolRows();return;}
     if(["days","platform_id","studio","month"].includes(t.name)&&!t.closest("form")){
       state[t.name]=t.value;state.monthStudio=null;await loadPage();
     }else if(t.name==="auditDay"){ if(t.reportValidity()){state.auditDay=t.value;await loadPage();} }
@@ -106,6 +114,7 @@ document.addEventListener("change",async e=>{
 });
 document.addEventListener("input",e=>{
   if(e.target.form?.dataset.form==="rules")updateRuleChanges(e.target.form);
+  if(e.target.name==="poolSearch"){updatePoolRows();return;}
   if(e.target.name==="auditSearch"){auditSearch=e.target.value;$("#audit-people").innerHTML=activityRows(state.data.rows);return;}
   if(e.target.name==="search"){state.search=e.target.value;$("#tree").innerHTML=treeHtml();}
 });
@@ -133,6 +142,7 @@ document.addEventListener("submit",async e=>{
     if(form.dataset.form==="login"){
       state.me=await api("login","POST",Object.fromEntries(new FormData(form)));route();return;
     }
+    if(form.dataset.form==="auditRecords"){await searchRecords(form);return;}
     if(form.dataset.form==="sourceDay")form.dataset.mode=submit?.value;
     if(form.dataset.form==="database"){await submitDatabase(form,submit?.value);return;}
     if(["llmSkill","llmConfig"].includes(form.dataset.form)){await submitLlmForm(form,submit?.value);return;}

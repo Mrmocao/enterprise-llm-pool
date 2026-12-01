@@ -82,6 +82,7 @@ def scope(conn, pid):
 
 def prepare_progress(conn,pid,token):
     from . import source as s
+    from .prompt_results import results
     s.heartbeat(conn,pid,token)
     signature,users,keys,selected = scope(conn,pid)
     saved = conn.scalar(sa.select(scopes.c.signature).where(scopes.c.platform_id == pid))
@@ -90,6 +91,7 @@ def prepare_progress(conn,pid,token):
         # Revocations take effect before repopulation; never let previously selected
         # labels remain by accident after same-ID renames or a narrower scope.
         conn.execute(sql_prompts.delete().where(sql_prompts.c.platform_id == pid))
+        conn.execute(results.delete().where(results.c.platform_id == pid))
         s.upsert(conn,scopes,[{"platform_id":pid,"signature":signature}])
         state.update(cursor=0,watermark=None)
     state.update(status="running",error=None,updated_at=s.now())
@@ -117,11 +119,14 @@ def extracted_query(predicate):
 
 
 def sync_range(pg,conn,pid,users,keys,selected,predicate,params,local_range):
+    from .prompt_results import rebuild
     condition = (sql_prompts.c.platform_id == pid) & local_range
     # The entire range is replaced in one transaction, including rows that no
     # longer satisfy filters on a day replay.
+    changed = set(conn.scalars(sa.select(sql_prompts.c.digest).distinct().where(condition)))
     conn.execute(sql_prompts.delete().where(condition))
     if not selected or not (users or keys):
+        rebuild(conn, pid, changed)
         return 0
     rows = []
     for record in pg.execute(extracted_query(predicate), {
@@ -132,6 +137,8 @@ def sync_range(pg,conn,pid,users,keys,selected,predicate,params,local_range):
                      "platform_id":pid, "digest":hashlib.sha256(text.encode("utf-8")).hexdigest()})
     if rows:
         conn.execute(sql_prompts.insert(),rows)
+        changed.update(row["digest"] for row in rows)
+    rebuild(conn, pid, changed)
     return len(rows)
 
 
@@ -218,7 +225,8 @@ def main():
     parser.add_argument("--restart",action="store_true",help="从第一个源审计 ID 重新核对")
     args = parser.parse_args()
     s.get_platform(args.platform)
-    metadata.create_all(s.engine,tables=[sql_prompts,scopes,targets])
+    from .prompt_results import results
+    metadata.create_all(s.engine,tables=[sql_prompts,scopes,targets,results])
     with s.engine.begin() as conn:
         for add,pairs in ((True,args.include),(False,args.exclude)):
             for username,key in pairs:

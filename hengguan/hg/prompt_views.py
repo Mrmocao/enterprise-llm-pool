@@ -6,6 +6,7 @@ import sqlalchemy as sa
 
 from .identity import employees, ownership
 from .prompt_extract import sql_prompts as p
+from .prompt_results import results, hashed
 
 LOCAL=timezone(timedelta(hours=8))
 
@@ -31,7 +32,7 @@ def groups(c,user,owner=None,low=None,high=None,origins=False):
     digest is SHA-256 of the exact projected UTF-8. Fetch bodies only for chosen records.
     """
     joined,emp,where=selected(user,owner,low,high)
-    cols=(emp.label("owner"),p.c.platform_id,p.c.source_id,p.c.user_id,p.c.username,
+    cols=(emp.label("owner"),p.c.platform_id,p.c.source_id,p.c.user_id,p.c.key_id,p.c.username,
           p.c.api_key_name,p.c.digest,p.c.at)
     rows=c.execute(sa.select(*cols).select_from(joined).where(*where))
     unique={}
@@ -48,7 +49,7 @@ def groups(c,user,owner=None,low=None,high=None,origins=False):
             g["origins"].append([r.platform_id,r.source_id])
         g["first"]=min(g["first"],r.at)
         if (r.at,r.source_id)>=(g["last"],g["event_id"]):
-            g.update(last=r.at,event_id=r.source_id)
+            g.update(last=r.at,event_id=r.source_id,key_id=r.key_id)
     result=sorted(unique.values(),key=lambda r:(r["last"],r["platform"],r["event_id"]),reverse=True)
     for r in result:
         r["first"],r["last"]=iso(r["first"]),iso(r["last"])
@@ -60,14 +61,12 @@ def groups(c,user,owner=None,low=None,high=None,origins=False):
 def bodies(c,rows,preview=False):
     if not rows:
         return rows
-    col=p.c.text
     for offset in range(0,len(rows),200):
         part=rows[offset:offset+200]
-        ids=[(g["platform"],g["event_id"]) for g in part]
-        found={(r[0],r[1]):r[2] for r in c.execute(sa.select(p.c.platform_id,p.c.source_id,col)
-            .where(sa.tuple_(p.c.platform_id,p.c.source_id).in_(ids)))}
-        for g in part:
-            text=found[(g["platform"],g["event_id"])]
+        ids=[hashed([identity(g),g["key_id"]]) for g in part]
+        found=dict(c.execute(sa.select(results.c.id,results.c.text).where(results.c.id.in_(ids))).tuples().all())
+        for g, result_id in zip(part,ids):
+            text=found[result_id]
             g.update(text=text[:160] if preview else text,has_more_text=preview and len(text)>160,state="ready")
     return rows
 

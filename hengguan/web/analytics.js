@@ -23,7 +23,7 @@ function cards(){
     const now=num(d.current[key]),prior=num(d.previous[key]);
     const delta=prior ? (now===prior?"持平":(now>prior?"+":"")+((now-prior)*100/prior).toFixed(1)+"%") : (now?"上期为零":"持平");
     const val=metricValue(key,now);
-    return '<div class="metric '+(!i?'first':'')+'"><div class="metricTitle">'+ic(["wallet","layers","req","people"][i],15)+label+(!i?' · USD':'')+'</div><b title="'+val+'">'+val+'</b><div class="delta">较上期　'+delta+'</div><svg class="spark" viewBox="-2 -3 94 36" aria-hidden="true"><polyline fill="none" stroke="'+(!i?'#93ceb4':'#88b19d')+'" stroke-width="1.7" points="'+chartPoints(d.trend,key)+'"/></svg></div>';
+    return '<div class="metric '+(!i?'first':'')+'"><div class="metricTitle">'+ic(["wallet","layers","req","people"][i],15)+label+(!i?' · USD':'')+'</div><b title="'+val+'">'+val+'</b><div class="delta">较上期　'+delta+'</div><svg class="spark" viewBox="-2 -3 94 36" aria-hidden="true"><polyline fill="none" stroke="'+(!i?'var(--chart-color)':'var(--chart-previous)')+'" stroke-width="1.7" points="'+chartPoints(d.trend,key)+'"/></svg></div>';
   }).join("")+'</div>';
 }
 function trend(){
@@ -32,21 +32,22 @@ function trend(){
   const max=Math.max(1,...rows.map(v=>num(v[k])),...prior.map(v=>num(v[k])));
   const x=i=>55+i*515/Math.max(1,rows.length-1), y=v=>156-num(v)*128/max;
   const path=items=>items.map((v,i)=>(i?"L":"M")+x(i)+" "+y(v[k])).join(" ");
-  const grid=[0,1,2,3].map(i=>'<path d="M55 '+y(max*i/3)+'H570" stroke="#dce5dd" stroke-dasharray="3 4"/><text x="50" y="'+(3+y(max*i/3))+'" text-anchor="end">'+display(max*i/3)+'</text>').join("");
-  const hits=rows.map((r,i)=>'<circle cx="'+x(i)+'" cy="'+y(r[k])+'" r="3" fill="white" stroke="#007b65"/><circle role="button" tabindex="0" aria-label="'+esc(r.day+" "+display(r[k]))+'" data-action="day" data-value="'+i+'" cx="'+x(i)+'" cy="'+y(r[k])+'" r="11" fill="transparent" class="hit"><title>'+esc(r.day+" · "+display(r[k]))+'</title></circle>'+((i%Math.ceil(rows.length/6)===0&&i<rows.length-2)||i===rows.length-1?'<text x="'+x(i)+'" y="180" text-anchor="middle">'+esc(r.day.slice(5))+'</text>':'')).join("");
-  const body=rows.length?'<div class="chartNote"><span><i class="legend"></i>本期</span><span><i class="legend prev"></i>上期同期</span></div><svg class="plot" aria-label="每日用量" viewBox="0 0 600 190">'+grid+'<path d="'+path(rows)+' V156 H55Z" fill="#e6f3ed"/><path d="'+path(prior)+'" fill="none" stroke="#a0aea6" stroke-width="2" stroke-dasharray="5 5"/><path d="'+path(rows)+'" fill="none" stroke="#007b65" stroke-width="2.6"/>'+hits+'</svg><div class="chartfoot">选择日期查看模型用量<span>'+esc(rows[0].day)+' — '+esc(rows.at(-1).day)+'</span></div>':empty();
-  return panel("用量趋势",body,segments({cost:"金额",tokens:"Token",requests:"请求"},k,"measure"));
+  const grid=[0,1,2,3].map(i=>'<path d="M55 '+y(max*i/3)+'H570" stroke="var(--line)" stroke-dasharray="3 4"/><text x="50" y="'+(3+y(max*i/3))+'" text-anchor="end">'+display(max*i/3)+'</text>').join("");
+  const hits=rows.map((r,i)=>'<circle cx="'+x(i)+'" cy="'+y(r[k])+'" r="3" fill="white" stroke="var(--chart-color)"/><circle role="button" tabindex="0" aria-label="'+esc(r.day+" "+display(r[k]))+'" data-action="day" data-value="'+i+'" cx="'+x(i)+'" cy="'+y(r[k])+'" r="11" fill="transparent" class="hit"><title>'+esc(r.day+" · "+display(r[k]))+'</title></circle>'+((i%Math.ceil(rows.length/6)===0&&i<rows.length-2)||i===rows.length-1?'<text x="'+x(i)+'" y="180" text-anchor="middle">'+esc(r.day.slice(5))+'</text>':'')).join("");
+  const body=rows.length?'<div class="chartNote"><span><i class="legend"></i>本期</span><span><i class="legend prev"></i>上期同期</span></div><svg class="plot" aria-label="每日用量" viewBox="0 0 600 190">'+grid+'<path d="'+path(rows)+' V156 H55Z" fill="var(--light)"/><path d="'+path(prior)+'" fill="none" stroke="var(--chart-previous)" stroke-width="2" stroke-dasharray="5 5"/><path d="'+path(rows)+'" fill="none" stroke="var(--chart-color)" stroke-width="2.6"/>'+hits+'</svg><div class="chartfoot">选择日期查看模型用量<span>'+esc(rows[0].day)+' — '+esc(rows.at(-1).day)+'</span></div>':empty();
+  return panel("用量趋势",body,segments({cost:"金额",tokens:"Token",requests:"请求"},k,"measure"),"trend-panel");
 }
 function rankings(){
   const d=state.data, ranks=(state.rank==="studio"?d.studio_rank:d.group_rank);
-  const list=ranks.map((r,i)=>'<div class="rankrow"><div class="line"><span class="seq">'+String(i+1).padStart(2,"0")+'</span><strong>'+esc(r.name||"待分配")+'</strong><b>'+usd(r.cost)+'</b><span class="share">'+pct(r.cost,d.current.cost)+'</span></div><div class="track"><span style="width:'+pct(r.cost,ranks[0].cost)+';background:#448875"></span></div></div>').join("");
-  return panel("费用分布",list||empty(),segments({studio:"工作室",group:"分组"},state.rank,"rank"));
+  const list=ranks.map((r,i)=>'<div class="rankrow"><div class="line"><span class="seq">'+String(i+1).padStart(2,"0")+'</span><strong>'+esc(r.name||"待分配")+'</strong><b>'+usd(r.cost)+'</b><span class="share">'+pct(r.cost,d.current.cost)+'</span></div><div class="track"><span style="width:'+pct(r.cost,ranks[0].cost)+';background:var(--chart-color)"></span></div></div>').join("");
+  const body=list?'<div class="rankings-scroll" tabindex="0" role="region" aria-label="费用分布明细">'+list+'</div>':empty();
+  return panel("费用分布",body,segments({studio:"工作室",group:"分组"},state.rank,"rank"),"rankings-panel");
 }
 function trendsAndRankings(){
   return cards()+'<div class="cols">'+trend()+rankings()+'</div>';
 }
 function overview(){
-  const users=employeeGroups().filter(e=>e.emp_no).sort((a,b)=>b.cost-a.cost).slice(0,5);
+  const users=state.data.employee_rank;
   return heading("查看模型池的用量变化与费用分布。",filters())+trendsAndRankings()+panel("用户费用排行",table(["员工","工号","工作室","请求数","Token","金额 USD"],users.map(e=>[esc(e.name),esc(e.emp_no),esc(e.studio||"待分配"),fmt(e.requests),tokenAmount(e.tokens),usd(e.cost)])),'<a class="link" href="#users">查看全部 ›</a>',"tablepanel");
 }
 function usage(){
@@ -57,7 +58,7 @@ function usage(){
     cells+='<span>周'+day+'</span>';
     for(let h=0;h<24;h++){
       const key=i+"-"+h, n=map.get(key)?.requests||0;
-      cells+='<button style="background:rgba(0,111,80,'+(.06+.85*n/max)+')" data-action="hour" data-value="'+key+'" aria-label="周'+day+' '+h+' 点 '+fmt(n)+' 次" title="'+fmt(n)+' 次"></button>';
+      cells+='<button style="background:rgba(var(--chart-rgb),'+(.06+.85*n/max)+')" data-action="hour" data-value="'+key+'" aria-label="周'+day+' '+h+' 点 '+fmt(n)+' 次" title="'+fmt(n)+' 次"></button>';
     }
   });
   return heading("按调用发生的星期与小时核对模型分布。",filters())+trendsAndRankings()+monitorPanel()+panel("一周使用时段",'<div class="heatwrap"><div class="heat">'+cells+'</div></div><div class="footer">颜色越深，请求越集中。选择时段可查看模型分布。</div>','<small>请求数 · 北京时间</small>')+panel("模型用量",modelTable(d.models),"","tablepanel");
@@ -122,10 +123,16 @@ function treeHtml(){
 function users(){
   return heading("点击名称旁的「查看折线图」，可按天或小时核对消耗。",filters())+monitorPanel()+panel("员工与调用身份",'<div class="tools">'+input("search",state.search,"search",'aria-label="搜索员工或 Key" placeholder="搜索姓名、工号或 Key"')+select("sort","排序指标",[["cost","按费用排序"],["requests","按请求排序"],["tokens","按 Token 排序"]],state.sort)+'</div><div id="tree">'+treeHtml()+'</div>',"", "tablepanel");
 }
-function analyticsAction(action,value){
+async function analyticsAction(action,value){
   switch(action){
     case "measure":case "rank":state[action]=value;render();return true;
-    case "day":{const row=state.data.trend[Number(value)];drawer(row.day+" · 模型用量",modelTable(row.models));return true;}
+    case "day":{
+      const seq=state.seq,row=state.data.trend[Number(value)];
+      const params=new URLSearchParams({day:row.day,platform_id:state.platform_id,studio:state.studio});
+      const models=row.models??await api("dashboard/day-models?"+params);
+      if(seq===state.seq)drawer(row.day+" · 模型用量",modelTable(models));
+      return true;
+    }
     case "hour":{const [d,h]=value.split("-").map(Number),r=state.data.heat.find(x=>x.weekday==d&&x.hour==h);drawer("周"+"一二三四五六日"[d]+" "+h+":00 · 模型用量",modelTable(r?.models));return true;}
     case "monthStudio":state.monthStudio=state.data.monthly.studios[Number(value)].studio;render();return true;
     case "monthPerson":{const p=state.data.monthly.employees.find(p=>p.emp_no===value);monthKeyDetail(p.name+" · "+p.emp_no,p.keys);return true;}

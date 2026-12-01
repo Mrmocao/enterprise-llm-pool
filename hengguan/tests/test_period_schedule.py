@@ -11,6 +11,7 @@ from hg import llm_settings, ops, period_audit as periods
 from hg.auth import current_user
 import hashlib
 from hg.prompt_extract import sql_prompts
+from hg.prompt_results import backfill_local
 from hg.db import metadata
 from hg.identity import bindings, employees
 from hg.source import audit_events, usage
@@ -35,6 +36,7 @@ def state(tmp_path,monkeypatch):
         c.execute(sql_prompts.insert().values(platform_id="A",source_id=21,user_id=1,key_id=2,
             at=ops.local_day(date(2026,11,16)),username="员工",api_key_name="A",text="校对发布计划",
             digest=hashlib.sha256("校对发布计划".encode()).hexdigest()))
+        backfill_local(c)
         c.execute(usage.insert().values(platform_id="A",source_id=30,user_id=1,key_id=2,
             at=ops.local_day(date(2026,10,28)),tokens=100,cost=Decimal("0.3"),model="M"))
     app=FastAPI()
@@ -115,6 +117,7 @@ def test_manual_day_uses_beijing_midnight_and_scoped_evidence(state,monkeypatch)
                 at=at,username="员工",api_key_name="A",text=text,digest=hashlib.sha256(text.encode()).hexdigest()))
             c.execute(usage.insert().values(platform_id="A",source_id=i,user_id=1,key_id=2,at=at,
                 tokens=10,cost=1,model="M"))
+        backfill_local(c)
     def summarize(rows,model,instruction,**options):
         assert "2026-11-16" in instruction and len(rows)==1 and rows[0]["count"]==2
         return [dict(title="发布计划",theme="校对发布计划",evidence=["E1"])]
@@ -236,6 +239,7 @@ def test_projections_ignore_legacy_candidates_verify_all_origins_and_scope(state
         for n,name,text in ((1,"Key","正文"),(2,"Key","正文"),(3,"Key ","正文"),(4,"key","正文"),(5,"Key","正文 "+"x"*170)):
             c.execute(sql_prompts.insert().values(platform_id="A",source_id=n,user_id=1,key_id=n,username="账号",api_key_name=name,
                 at=ops.local_day(date(2026,10,n)),text=text,digest=hashlib.sha256(text.encode()).hexdigest()))
+        backfill_local(c)
     report=client.post(api+"/generate"+month).json()
     assert report["basis"]=="sql_prompts" and len(texts[-1])==4 and not any("旧预览" in t for t in texts[-1])
     assert client.get(api+month).json()["report"]["id"]==report["id"]

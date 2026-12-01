@@ -19,6 +19,13 @@ def hour(c, at):
     return (sa.func.strftime("%Y-%m-%d %H:00:00", at) if c.dialect.name=="sqlite"
             else sa.func.date_format(at,"%Y-%m-%d %H:00:00"))
 
+def time_range(c, table, low, high):
+    # SQLite stores strftime-built hours without fractional seconds. Compare in
+    # the same format at exact boundaries so midnight neither leaks nor disappears.
+    if table is hourly and c.dialect.name == "sqlite":
+        low, high = [t.isoformat(sep=" ", timespec="auto") for t in (low,high)]
+    return sa.and_(table.c.at>=low,table.c.at<high)
+
 def rebuild(limit=8):
     d,b=day_changes.c,built.c
     relation=day_changes.outerjoin(built,(d.platform_id==b.platform_id)&(d.day==b.day))
@@ -31,7 +38,7 @@ def rebuild(limit=8):
             low=datetime.combine(day,time.min)
             high=low+timedelta(days=1)
             def in_range(table):
-                return sa.and_(table.c.platform_id==pid,table.c.at>=low,table.c.at<high)
+                return sa.and_(table.c.platform_id==pid,time_range(c,table,low,high))
             c.execute(hourly.delete().where(in_range(hourly)))
             h=hour(c,usage.c.at)
             dims=[usage.c.platform_id,h,usage.c.user_id,usage.c.key_id,usage.c.model,usage.c.group_name]
@@ -48,7 +55,7 @@ def read_facts(c, low, high):
         .where(d.day>=low.date(),d.day<=high.date())).all()
     columns=["platform_id","at","user_id","key_id","model","group_name","tokens","cost"]
     def ranged(tab):
-        return sa.and_(tab.c.at>=low,tab.c.at<high)
+        return time_range(c,tab,low,high)
     # Inserts through the collector always carry a day revision. The correlated
     # check also handles manually restored/legacy facts without revision rows.
     def covered(tab):

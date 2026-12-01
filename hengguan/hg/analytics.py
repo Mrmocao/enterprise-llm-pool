@@ -11,6 +11,7 @@ from fastapi.responses import Response
 from .auth import current_user
 from .db import engine
 from .identity import employees, ownership
+from . import daily as daily_rollup
 from .rollup import hour, read_facts
 from .source import platforms, source_keys, source_days, usage
 
@@ -181,12 +182,64 @@ def list_months(c,user):
             d=(d.replace(day=28)+4*DAY).replace(day=1)
     return list(reversed(months))
 
+def overview_window(conn, days, user, platform_id, studio, today):
+    start = today - (days-1)*DAY
+    first = start - days*DAY
+    totals = [tally(), tally()]
+    active = [set(), set()]
+    day_totals = defaultdict(tally)
+    members = defaultdict(set)
+    studios, groups = defaultdict(Decimal), defaultdict(Decimal)
+    people = {}
+    for row in daily_rollup.overview_rows(conn, first, today, user, platform_id, studio):
+        current = int(row.day >= start)
+        add(totals[current], row)
+        add(day_totals[row.day], row)
+        if row.emp_no:
+            active[current].add(row.emp_no)
+            members[row.day].add(row.emp_no)
+        if current:
+            studios[(row.studio or "待分配") if row.emp_no else "未识别账号"] += row.cost
+            groups[row.group_name or "未分组"] += row.cost
+            if row.emp_no:
+                person = people.setdefault(row.emp_no, dict(emp_no=row.emp_no, name=row.name,
+                    studio=row.studio or "", **tally()))
+                add(person, row)
+
+    def trend(begin):
+        result = []
+        for i in range(days):
+            day = begin + i*DAY
+            result.append(dict(day=day.isoformat(), active=len(members[day]), **day_totals[day]))
+        return result
+
+    def rank(costs):
+        return [dict(name=k,cost=v) for k,v in sorted(costs.items(),key=lambda item:(-item[1],item[0]))]
+
+    return dict(current=dict(active=len(active[1]), **totals[1]),
+                previous=dict(active=len(active[0]), **totals[0]),
+                trend=trend(start), prior_trend=trend(first), studio_rank=rank(studios),
+                group_rank=rank(groups), employee_rank=sorted(people.values(),
+                    key=lambda person:(-person["cost"],person["emp_no"]))[:5])
+
+
+@router.get("/dashboard/day-models")
+def day_models(day:date, platform_id:str="", studio:str="", user=Depends(current_user)):
+    with engine.connect() as conn:
+        models = defaultdict(tally)
+        for row in query_rows(conn,midnight(day),midnight(day+DAY),user,platform_id,studio,period=False):
+            add(models[row.model],row)
+        return model_list(models)
+
+
 @router.get("/dashboard")
-def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:Literal["all","usage","monthly"]="all",user=Depends(current_user)):
+def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:Literal["all","overview","usage","monthly"]="all",user=Depends(current_user)):
     if days not in (7,14,30):
         raise HTTPException(422,"周期无效")
     today=datetime.now(CST).date()
     with engine.connect() as c:
+        if section=="overview":
+            daily_rollup.consistent_snapshot(c)
         pquery=sa.select(platforms.c.id,platforms.c.name)
         if user["role"]!="admin":
             from .identity import bindings
@@ -194,9 +247,11 @@ def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:L
         names=dict(c.execute(pquery).tuples().all())
         studios=(list(c.execute(sa.select(employees.c.studio).distinct().order_by(employees.c.studio)).scalars()) if user["role"]=="admin" else [user["studio"]])
         out=dict(platforms=[dict(id=k,name=v) for k,v in names.items()],studios=studios)
-        if section!="monthly":
+        if section=="overview":
+            out.update(overview_window(c,days,user,platform_id,studio,today))
+        elif section!="monthly":
             out.update(window(c,days,user,platform_id,studio,names,today))
-        if section!="usage":
+        if section in ("monthly","all"):
             out["months"]=list_months(c,user)
             selected=month or next(iter(out["months"]),today.strftime("%Y-%m"))
             out["monthly"]=monthly(c,selected,user,today,list(names))

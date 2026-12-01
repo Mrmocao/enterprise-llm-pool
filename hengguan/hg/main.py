@@ -10,7 +10,8 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from . import analytics, auth, identity, source_api, ops_api, trends, period_audit, llm_settings
 from .db import engine, metadata, ROOT, setup_mode
-from . import database_api, updates
+from . import database_api, updates, audit_records, account_pool
+from .prompt_results import backfill_local
 from .recent_indexes import ensure_indexes
 from .moderation import moderate, connection_info, guard_models, guard_chat, guard_key, GUARD_MODEL, API_KEY
 
@@ -40,6 +41,9 @@ def migrate():
             c.exec_driver_sql("BEGIN IMMEDIATE")
         else:
             c.execute(sa.select(migrations.c.version).where(migrations.c.version == 1).with_for_update()).one()
+        if not c.scalar(sa.select(migrations.c.version).where(migrations.c.version==3)):
+            backfill_local(c)
+            upsert(c,migrations,[dict(version=3,applied=auth.now())])
         auth.bootstrap_admin(c)
 
 @asynccontextmanager
@@ -82,7 +86,7 @@ async def invalid_input(_, exc):
     # FastAPI's default validation output echoes submitted passwords.
     return JSONResponse(status_code=422,content={"detail":"参数无效："+"、".join(str(e["loc"][-1]) for e in exc.errors())})
 
-for router in (auth.router,updates.router,database_api.router,identity.router,analytics.router,source_api.router,ops_api.router,trends.router,period_audit.router,llm_settings.router):
+for router in (auth.router,updates.router,database_api.router,identity.router,analytics.router,source_api.router,ops_api.router,trends.router,period_audit.router,llm_settings.router,audit_records.router,account_pool.router):
     app.include_router(router)
 
 app.add_api_route("/v1/moderations",moderate,methods=["POST"])

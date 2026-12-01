@@ -16,6 +16,7 @@ from hg import ops, ops_api, source
 from hg.auth import current_user
 from hg.db import metadata
 from hg.prompt_extract import sql_prompts
+from hg.prompt_results import backfill_local
 from hg.identity import bindings, employees
 
 WEEK = date(2026, 11, 16)
@@ -66,6 +67,7 @@ def seed_a1(conn):
         source.upsert(conn, source.audit_events, [row])
         if row["state"]=="ready":
             source.upsert(conn,sql_prompts,[{k:v for k,v in row.items() if k!="state"}|{"username":"staff","api_key_name":"Test"}])
+    backfill_local(conn)
 
 
 @contextmanager
@@ -143,6 +145,7 @@ def test_evidence_generation_scope_review_and_retry(db, monkeypatch):
         q=ops.extract_prompt([dict(role="user",content="列出负责人")])
         conn.execute(sql_prompts.insert().values(platform_id="A",source_id=9,user_id=1,key_id=2,username="staff",api_key_name="Test",
             at=ops.local_day(WEEK)+ops.DAY,text=q["text"],digest=q["digest"]))
+        backfill_local(conn)
     new = client.get("/api/audit/P1").json()
     assert new["status"] == "pending" and new["evidence"][1]["count"] == 2
 

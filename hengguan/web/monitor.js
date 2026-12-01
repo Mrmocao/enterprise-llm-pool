@@ -23,10 +23,10 @@ const chartMetrics={tokens:"Token",cost:"费用 USD",requests:"请求数"};
 const coverageText={complete:"",partial:"本时段进行中",updating:"小时汇总更新中",unverified:"采集覆盖待核对",future:"尚未到达"};
 function monitorLines(data) {
   const today=data.day===data.last;
-  const main={label:today?"当天":"所选日",color:"#007b65",dash:"",point:p=>p};
+  const main={label:today?"当天":"所选日",color:"var(--chart-color)",dash:"",point:p=>p};
   return data.compare ? [main,
-    {label:today?"昨天":"前一日",color:"#385cad",dash:"7 3",point:p=>p.yesterday},
-    {label:"近7日均值",color:"#965c26",dash:"2 4",point:p=>p.average}] : [main];
+    {label:today?"昨天":"前一日",color:"var(--chart-previous)",dash:"7 3",point:p=>p.yesterday},
+    {label:"近7日均值",color:"var(--chart-average)",dash:"2 4",point:p=>p.average}] : [main];
 }
 function compareReading(line, row) {
   const p=line.point(row);
@@ -90,7 +90,7 @@ function plotMonitor() {
     });
     return '<path class="monitor-series" d="'+path+'" fill="none" stroke="'+line.color+'" stroke-width="2.4" stroke-dasharray="'+(line.dash||"none")+'" stroke-linejoin="round"/>'+marks;
   }).join("");
-  const axes=[0,0.5,1].map(n=>'<path d="M58 '+y(n*scale)+'H678" stroke="#dce5dd" stroke-dasharray="3 4"/><text x="52" y="'+(y(n*scale)+3)+'" text-anchor="end">'+monitorValue(n*scale)+'</text>').join("");
+  const axes=[0,0.5,1].map(n=>'<path d="M58 '+y(n*scale)+'H678" stroke="var(--line)" stroke-dasharray="3 4"/><text x="52" y="'+(y(n*scale)+3)+'" text-anchor="end">'+monitorValue(n*scale)+'</text>').join("");
   const labels=rows.map((p,i)=>(i%Math.ceil(rows.length/6)===0&&i<rows.length-2)||i===rows.length-1?'<text x="'+x(i)+'" y="180" text-anchor="middle">'+pointLabel(p)+'</text>':"").join("");
   // Adjacent hit bands meet at the midpoint, so moving between dots always
   // selects the closest time bucket. The original date drill-down stays active.

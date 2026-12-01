@@ -132,3 +132,34 @@ def test_auto_match_bindings_by_unique_employee_number(db):
         assert result["applied_count"] == 1
         assert c.scalar(sa.select(identity.bindings.c.emp_no).where(identity.bindings.c.source_id == 10)) == "E-001"
         assert identity.auto_match_bindings(c, apply=True)["applied_count"] == 0
+
+def test_overview_daily_cold_partial_warm_and_rebind(db):
+    from hg import daily
+    with db.begin() as c:
+        for i,(pid,day) in enumerate([("A",0),("B",0),("B",1),("C",6),("A",7),("B",14),("A",29),("A",59)]):
+            put(c,pid,i,1,"X",10+i,datetime.combine(TODAY-timedelta(days=day),datetime.min.time()))
+        put(c,"A",22,1,"Y",9,datetime(2026,11,29,23,59,59))
+    def check():
+        with db.connect() as c:
+            for days,user,pid,studio in [(7,ADMIN,"",""),(14,VIEWER,"",""),(30,ADMIN,"A","技术组")]:
+                old = a.window(c,days,user,pid,studio,{},TODAY)
+                new = a.overview_window(c,days,user,pid,studio,TODAY)
+                for k in ("current","previous","studio_rank","group_rank"):
+                    assert new[k] == old[k]
+                for k in ("trend","prior_trend"):
+                    assert new[k] == [{key:v for key,v in row.items() if key!="models"} for row in old[k]]
+                assert sum(p["tokens"] for p in new["employee_rank"]) == sum(
+                    key["tokens"] for key in old["keys"] if key["emp_no"])
+    check()
+    assert daily.rebuild(db,2,TODAY)==2
+    check()
+    daily.rebuild(db,300,TODAY)
+    assert daily.rebuild(db,300,TODAY)==0
+    check()
+    with db.begin() as c:
+        c.execute(identity.bindings.update().where(identity.bindings.c.platform_id=="B").values(emp_no="乙"))
+        c.execute(identity.employees.update().where(identity.employees.c.emp_no=="甲").values(name="改名",studio="新组"))
+        put(c,"A",100,2,"Y",31,datetime(2026,11,30,0))
+    check()
+    daily.rebuild(db,300,TODAY)
+    check()

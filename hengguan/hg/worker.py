@@ -10,10 +10,12 @@ from hashlib import sha256
 import sqlalchemy as sa
 
 from .db import engine
+from .account_pool import refresh as refresh_account_pool
 from .main import migrate
 from .ops import run_periodic
 from .period_audit import run_scheduled
 from .rollup import rebuild
+from .daily import rebuild as rebuild_daily
 from .source import collect, CST, list_platforms, reconcile, source_days, SourceError
 
 log = logging.getLogger("hengguan.worker")
@@ -81,12 +83,20 @@ def collection_loop(once, pool):
     summary = None
     last_day = {}
     last_review = {}
+    last_inventory = {}
     last_ops = None
     while True:
         for platform in list_platforms():
             if not platform["enabled"]:
                 continue
             pid = platform["id"]
+            clock = time.monotonic()
+            if pid not in last_inventory or clock-last_inventory[pid] >= 300:
+                try:
+                    refresh_account_pool(pid)
+                    last_inventory[pid] = clock
+                except Exception:
+                    log.exception("平台 %s 接入账号快照更新失败", pid)
             try:
                 refresh_source(pid, datetime.now(CST).date(), last_day, last_review)
             except SourceError as exc:
@@ -97,6 +107,10 @@ def collection_loop(once, pool):
             rebuild(8)
         except Exception:
             log.exception("小时汇总失败，将在下一轮重试")
+        try:
+            rebuild_daily(engine)
+        except Exception:
+            log.exception("按日汇总失败，将在下一轮重试")
         if last_ops is None or time.monotonic() - last_ops >= 900:
             try:
                 run_periodic()

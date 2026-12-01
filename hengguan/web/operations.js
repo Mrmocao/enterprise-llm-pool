@@ -133,7 +133,10 @@ function recentUsageView(r,periodName){
 }
 function audit(){
   const d=state.data;
-  const periods=segments({week:"本周",month:"本月",day:"单日",last:"上周复核",history:"归档历史"},state.auditPeriod,"auditPeriod");
+  const tabs={week:"本周",month:"本月",day:"单日",last:"上周复核",history:"归档历史",questions:"去重提问"};
+  if(isAdmin())tabs.raw="原始提交";
+  const periods=segments(tabs,state.auditPeriod,"auditPeriod");
+  if(["raw","questions"].includes(state.auditPeriod))return recordSearchView(periods);
   if(state.auditPeriod==="last")return lastWeekAudit(periods);
   if(state.auditPeriod==="history")return historyView(periods);
   const search=input("auditSearch",auditSearch,"search",'aria-label="搜索人员" placeholder="搜索姓名、工号或工作室"');
@@ -361,6 +364,8 @@ function settings(){
 }
 async function opsAction(action,v,element){
   switch(action){
+    case "recordPage":await pageRecords(Number(v));return true;
+    case "recordDetail":await recordDetail(Number(v));return true;
     case "topicDetail":await showTopicDetail(v);return true;
     case "returnActivity":await showActivity(activeActivity.owner);return true;
     case "promptScope":await loadPromptHistory(v,0);return true;
