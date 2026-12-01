@@ -81,17 +81,20 @@ def scope(conn, pid):
 
 
 def discover_targets(pg, predicate="TRUE"):
-    """Discover snapshot username and Key pairs without requiring local bindings."""
+    """Discover recent snapshot pairs without a blocking source-table DISTINCT."""
     rows = list(pg.execute(f"""
-        SELECT DISTINCT username_snapshot, api_key_name_snapshot
+        SELECT username_snapshot, api_key_name_snapshot
           FROM public.prompt_audit_events
          WHERE {predicate}
            AND full_prompt <> ''
            AND POSITION(%(sep)s IN full_prompt) > 0
            AND NULLIF(BTRIM(username_snapshot), '') IS NOT NULL
            AND NULLIF(BTRIM(api_key_name_snapshot), '') IS NOT NULL
+         ORDER BY id DESC
+         LIMIT 5000
     """, {"sep": SEPARATOR}))
-    return [(row["username_snapshot"], row["api_key_name_snapshot"]) for row in rows]
+    pairs = {(row["username_snapshot"], row["api_key_name_snapshot"]) for row in rows}
+    return sorted(pairs)
 
 
 def prepare_progress(conn,pid,token):
@@ -105,7 +108,8 @@ def prepare_progress(conn,pid,token):
         # Revocations take effect before repopulation; never let previously selected
         # labels remain by accident after same-ID renames or a narrower scope.
         conn.execute(sql_prompts.delete().where(sql_prompts.c.platform_id == pid))
-        conn.execute(results.delete().where(results.c.platform_id == pid))
+        if results.name in sa.inspect(conn).get_table_names():
+            conn.execute(results.delete().where(results.c.platform_id == pid))
         s.upsert(conn,scopes,[{"platform_id":pid,"signature":signature}])
         state.update(cursor=0,watermark=None)
     state.update(status="running",error=None,updated_at=s.now())
