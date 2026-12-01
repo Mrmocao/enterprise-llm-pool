@@ -187,3 +187,30 @@ def test_daily_fallback_mixes_hourly_stale_and_legacy_utc_days(db):
     with db.connect() as c:
         rows = list(daily.overview_rows(c,start,TODAY,VIEWER,"A","技术组"))
         assert {r.day:(r.emp_no,r.requests,r.tokens,r.cost) for r in rows} == expected
+
+
+def test_page_queries_match_scoped_window_and_key_drilldown(db):
+    today=datetime.now(a.CST).date()
+    morning=datetime.combine(today,datetime.min.time())
+    with db.begin() as c:
+        for i in range(9):
+            for pid in ("A","B"):
+                put(c,pid,i,1 if pid=="A" else 2,"x",i+1,morning-timedelta(hours=3*i))
+        put(c,"B",90,1,"y",13,morning-timedelta(days=8))
+    rollup.rebuild()
+    with db.begin() as c:
+        put(c,"A",99,1,"y",17,morning)
+        for user,pid,studio in [(ADMIN,"",""),(VIEWER,"",""),(ADMIN,"B","__none__")]:
+            old=a.window(c,7,user,pid,studio,{},today)
+            charts=a.usage_charts(c,7,user,pid,studio,today)
+            for field in ("trend","current","previous","models","studio_rank","group_rank"):
+                assert charts[field]==old[field]
+            order=lambda row:(row["weekday"],row["hour"])
+            assert sorted(old["heat"],key=order)==charts["heat"]
+            keys=a.user_keys(c,7,user,pid,studio,{},today)
+            assert {(k["platform_id"],k["key_id"],k["tokens"]) for k in keys}=={
+                (k["platform_id"],k["key_id"],k["tokens"]) for k in old["keys"]}
+    with db.connect() as c:
+        sample=a.window(c,7,ADMIN,"A","",{},today)["keys"][0]
+    assert a.key_hours("A",7,1,1,"组","",VIEWER)==sample["recent_hours"]
+    assert a.key_hours("B",7,1,2,"组","",VIEWER)==[]

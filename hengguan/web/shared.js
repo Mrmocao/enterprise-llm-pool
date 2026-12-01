@@ -67,7 +67,7 @@ async function api(path,method="GET",body){
 }
 const state={me:null,page:"overview",data:null,days:"7",platform_id:"",studio:"",month:"",monthStudio:null,includeInactive:false,measure:"cost",rank:"studio",sort:"cost",search:"",auditFilter:"all",auditPeriod:"week",auditDay:"",opened:new Set(),seq:0};
 function query(monthly=false){
-  const p=new URLSearchParams(monthly ? {section:"monthly"} : {section:state.page==="overview"?"overview":"usage",days:state.days,platform_id:state.platform_id,studio:state.studio});
+  const p=new URLSearchParams(monthly ? {section:"monthly"} : {section:state.page==="usage"?"charts":state.page,days:state.days,platform_id:state.platform_id,studio:state.studio});
   if(monthly && state.month) p.set("month",state.month);
   return p;
 }

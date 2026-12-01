@@ -12,7 +12,7 @@ from .auth import current_user
 from .db import engine
 from .identity import employees, ownership
 from . import daily as daily_rollup
-from .rollup import hour, read_facts
+from .rollup import hour, hourly, read_facts, source_slices, time_range
 from .source import platforms, source_keys, source_days, usage
 
 router=APIRouter(prefix="/api")
@@ -223,6 +223,97 @@ def overview_window(conn, days, user, platform_id, studio, today):
                     key=lambda person:(-person["cost"],person["emp_no"]))[:5])
 
 
+def page_slices(conn, low, high, platform_id):
+    ids = [platform_id] if platform_id else conn.scalars(
+        sa.select(usage.c.platform_id).distinct()).all()
+    for pid in ids:
+        for table, start, end in source_slices(conn,pid,low,high):
+            yield pid, table, sa.and_(table.c.platform_id==pid,time_range(conn,table,start,end))
+
+
+def aggregate(table, dims, within):
+    count = sa.func.sum(table.c.requests) if table is hourly else sa.func.count()
+    return sa.select(*dims,count.label("requests"),sa.func.sum(table.c.tokens).label("tokens"),
+        sa.func.sum(table.c.cost).label("cost")).where(within).group_by(*dims)
+
+
+def studio_scope(query, user, studio):
+    if user["role"] != "admin":
+        query = query.where(employees.c.studio==user["studio"])
+    if studio:
+        query = query.where(employees.c.studio==("" if studio=="__none__" else studio))
+    return query
+
+
+def usage_charts(conn, days, user, platform_id, studio, today):
+    result = overview_window(conn,days,user,platform_id,studio,today)
+    result.pop("employee_rank")
+    models = defaultdict(tally)
+    by_day = defaultdict(lambda:defaultdict(tally))
+    heat = defaultdict(lambda:defaultdict(tally))
+    for _,table,within in page_slices(conn,midnight(today-(days-1)*DAY),midnight(today+DAY),platform_id):
+        stamp = table.c.at if table is hourly else hour(conn,table.c.at)
+        query = aggregate(table,[stamp.label("stamp"),table.c.model],within)
+        if user["role"]!="admin" or studio:
+            joined,_,_ = ownership(table)
+            query = studio_scope(query.select_from(joined),user,studio)
+        for row in conn.execute(query):
+            utc = row.stamp if isinstance(row.stamp,datetime) else datetime.fromisoformat(row.stamp)
+            local = utc+OFFSET
+            add(models[row.model],row)
+            add(by_day[local.date().isoformat()][row.model],row)
+            add(heat[local.weekday(),local.hour][row.model],row)
+    for item in result["trend"]:
+        item["models"] = model_list(by_day[item["day"]])
+    result["models"] = model_list(models)
+    result["heat"] = [dict(weekday=w,hour=h,requests=sum(m["requests"] for m in values.values()),
+                           models=model_list(values)) for (w,h),values in sorted(heat.items())]
+    return result
+
+
+def user_keys(conn, days, user, platform_id, studio, names, today):
+    leaves = {}
+    for pid,table,within in page_slices(conn,midnight(today-(days-1)*DAY),midnight(today+DAY),platform_id):
+        dims = [table.c.platform_id,table.c.user_id,table.c.key_id,table.c.group_name]
+        facts = aggregate(table,dims,within).subquery()
+        joined,owner,_ = ownership(facts)
+        joined = joined.outerjoin(source_keys,sa.and_(source_keys.c.platform_id==facts.c.platform_id,
+                                                      source_keys.c.source_id==facts.c.key_id))
+        query = sa.select(facts,owner.label("owner"),employees.c.name,employees.c.studio,
+                          source_keys.c.name.label("key_name")).select_from(joined)
+        for r in conn.execute(studio_scope(query,user,studio)):
+            key = (pid,r.user_id,r.key_id,r.group_name)
+            if key not in leaves:
+                leaves[key] = dict(platform_id=pid,platform_name=names.get(pid,pid),user_id=r.user_id,
+                    key_id=r.key_id,key_name=r.key_name or f"Key #{r.key_id}",group_name=r.group_name or "",
+                    null_group=r.group_name is None,emp_no=r.owner or "",name=r.name or "未识别账号",
+                    studio=r.studio or "",**tally())
+            add(leaves[key],r)
+    return list(leaves.values())
+
+
+@router.get("/dashboard/key-hours")
+def key_hours(platform_id:str, days:int=7, user_id:int|None=None, key_id:int|None=None,
+              group_name:str|None=None, studio:str="", user=Depends(current_user)):
+    if days not in (7,14,30) or not platform_id:
+        raise HTTPException(422,"平台或周期无效")
+    today = datetime.now(CST).date()
+    recent = {}
+    with engine.connect() as conn:
+        daily_rollup.consistent_snapshot(conn)
+        for _,table,within in page_slices(conn,midnight(today-(days-1)*DAY),midnight(today+DAY),platform_id):
+            stamp = table.c.at if table is hourly else hour(conn,table.c.at)
+            joined,_,_ = ownership(table)
+            query = aggregate(table,[stamp.label("stamp")],within).select_from(joined).where(
+                table.c.platform_id==platform_id,table.c.user_id==user_id,table.c.key_id==key_id,
+                table.c.group_name==group_name)
+            for r in conn.execute(studio_scope(query,user,studio).order_by(stamp.desc()).limit(5)):
+                utc = r.stamp if isinstance(r.stamp,datetime) else datetime.fromisoformat(r.stamp)
+                recent[utc] = dict(hour=(utc+OFFSET).strftime("%Y-%m-%d %H:00"),requests=int(r.requests),
+                                   tokens=int(r.tokens),cost=r.cost)
+    return [recent[h] for h in sorted(recent,reverse=True)[:5]]
+
+
 @router.get("/dashboard/day-models")
 def day_models(day:date, platform_id:str="", studio:str="", user=Depends(current_user)):
     with engine.connect() as conn:
@@ -233,12 +324,12 @@ def day_models(day:date, platform_id:str="", studio:str="", user=Depends(current
 
 
 @router.get("/dashboard")
-def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:Literal["all","overview","usage","monthly"]="all",user=Depends(current_user)):
+def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:Literal["all","overview","usage","monthly","charts","users"]="all",user=Depends(current_user)):
     if days not in (7,14,30):
         raise HTTPException(422,"周期无效")
     today=datetime.now(CST).date()
     with engine.connect() as c:
-        if section=="overview":
+        if section in ("overview","charts","users"):
             daily_rollup.consistent_snapshot(c)
         pquery=sa.select(platforms.c.id,platforms.c.name)
         if user["role"]!="admin":
@@ -249,6 +340,10 @@ def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:L
         out=dict(platforms=[dict(id=k,name=v) for k,v in names.items()],studios=studios)
         if section=="overview":
             out.update(overview_window(c,days,user,platform_id,studio,today))
+        elif section=="charts":
+            out.update(usage_charts(c,days,user,platform_id,studio,today))
+        elif section=="users":
+            out["keys"] = user_keys(c,days,user,platform_id,studio,names,today)
         elif section!="monthly":
             out.update(window(c,days,user,platform_id,studio,names,today))
         if section in ("monthly","all"):
@@ -261,7 +356,7 @@ def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:L
 def export(days:int=Query(7),platform_id:str="",studio:str="",user=Depends(current_user)):
     if days not in (7,14,30):
         raise HTTPException(422,"周期无效")
-    entries=dashboard(days,platform_id,studio,"","usage",user)["keys"]
+    entries=dashboard(days,platform_id,studio,"","users",user)["keys"]
     buf=io.StringIO(newline="")
     writer=csv.writer(buf)
     writer.writerow(["工号","员工","工作室","平台ID","平台","账号ID","Key ID","Key 名称","分组","请求","Token","费用 USD"])

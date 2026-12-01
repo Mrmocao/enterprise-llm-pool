@@ -140,7 +140,16 @@ async function analyticsAction(action,value){
     case "monthInactive":state.includeInactive=!state.includeInactive;render();return true;
     case "monthAll":state.monthStudio=null;render();return true;
     case "toggleNode":if(state.opened.has(value))state.opened.delete(value);else state.opened.add(value);$("#tree").innerHTML=treeHtml();return true;
-    case "keyDetail":{const r=state.data.keys[Number(value)];drawer(r.key_name||("Key "+r.key_id),'<p class="sub">'+esc(r.platform_name||r.platform_id)+' · Key ID '+esc(r.key_id)+'</p><h3>最近五个活跃小时</h3>'+table(["北京时间","请求数","Token","金额 USD"],(r.recent_hours||[]).map(h=>[esc(h.hour),fmt(h.requests),tokenAmount(h.tokens),usd(h.cost)])));return true;}
+    case "keyDetail":{
+      const r=state.data.keys[Number(value)], seq=state.seq;
+      const params=new URLSearchParams({days:state.days,platform_id:r.platform_id,studio:state.studio});
+      if(r.user_id!=null)params.set("user_id",r.user_id);
+      if(r.key_id!=null)params.set("key_id",r.key_id);
+      if(!r.null_group)params.set("group_name",r.group_name);
+      const hours=r.recent_hours??await api("dashboard/key-hours?"+params);
+      if(seq===state.seq)drawer(r.key_name||("Key "+r.key_id),'<p class="sub">'+esc(r.platform_name||r.platform_id)+' · Key ID '+esc(r.key_id)+'</p><h3>最近五个活跃小时</h3>'+table(["北京时间","请求数","Token","金额 USD"],hours.map(h=>[esc(h.hour),fmt(h.requests),tokenAmount(h.tokens),usd(h.cost)])));
+      return true;
+    }
   }
   return false;
 }

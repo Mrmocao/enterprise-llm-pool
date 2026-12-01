@@ -26,6 +26,23 @@ def time_range(c, table, low, high):
         low, high = [t.isoformat(sep=" ", timespec="auto") for t in (low,high)]
     return sa.and_(table.c.at>=low,table.c.at<high)
 
+def source_slices(conn, pid, low, high):
+    """Yield disjoint indexed ranges, using hourly facts only for current UTC days."""
+    d, b = day_changes.c, built.c
+    current = set(conn.scalars(sa.select(d.day).join(built,
+        sa.and_(d.platform_id==b.platform_id,d.day==b.day,d.revision==b.revision)
+    ).where(d.platform_id==pid,d.day.between(low.date(),high.date()))))
+    start = low
+    while start < high:
+        covered = start.date() in current
+        end = datetime.combine(start.date()+timedelta(days=1),time.min)
+        while end < high and (end.date() in current) == covered:
+            end += timedelta(days=1)
+        end = min(end,high)
+        yield hourly if covered else usage, start, end
+        start = end
+
+
 def rebuild(limit=8):
     d,b=day_changes.c,built.c
     relation=day_changes.outerjoin(built,(d.platform_id==b.platform_id)&(d.day==b.day))
