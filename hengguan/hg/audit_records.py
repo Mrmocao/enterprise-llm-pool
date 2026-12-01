@@ -1,5 +1,6 @@
 """Searchable audit records: scoped local evidence and on-demand read-only Sub2 events."""
 from datetime import date
+from typing import Literal
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -10,6 +11,7 @@ from .identity import employees, ownership
 from .prompt_results import results
 from .prompt_views import iso
 from . import source
+from .prompt_extract import targets
 
 router = APIRouter(prefix="/api/audit-records")
 PAGE = 25
@@ -52,11 +54,14 @@ def questions(q: str = Query("", max_length=160), offset: int = Query(0, ge=0), 
                 rows.append(dict(id=row["id"], employee=row["name"], emp_no=row["owner"],
                     platform=row["platform_id"], username=row["username"], key=row["api_key_name"],
                     first=iso(row["first_at"]), last=iso(row["last_at"]), count=int(row["used_times"]),
-                    preview=row["text"][:140]))
+                    preview=row["text"][:140], truncated=len(row["text"])>140))
                 if len(rows)>PAGE:
                     break
         finally:
             stream.close()
+        if not rows and not term and not offset and user["role"]=="admin":
+            if not c.scalar(sa.select(targets.c.selector).limit(1)):
+                return {"rows":[],"more":False,"empty_reason":"还没有配置提问采集范围。请为来源平台配置源用户名和 Key 名称组合，并确认人员绑定后补采。"}
     return {"rows":rows[:PAGE],"more":len(rows)>PAGE}
 
 
@@ -82,28 +87,54 @@ def platforms(user=Depends(admin)):
 
 @router.get("/raw/{pid}")
 def raw_records(pid: str, day: date, q: str = Query("", max_length=160),
-                before: int | None = Query(None, gt=0), user=Depends(admin)):
+                before: int | None = Query(None, gt=0), scope: Literal["all","identity","body"]="all",
+                user=Depends(admin)):
     low,high=source.bounds(day)
-    conditions=["created_at >= %(low)s", "created_at < %(high)s"]
-    params={"low":low,"high":high,"limit":PAGE+1}
+    conditions=["e.created_at >= %(low)s", "e.created_at < %(high)s"]
+    params={"low":low,"high":high}
     if before is not None:
-        conditions.append("id < %(before)s")
+        conditions.append("""(e.created_at, e.id) < (SELECT created_at, id
+            FROM public.prompt_audit_events WHERE id = %(before)s)""")
         params["before"]=before
+    body_search = scope == "body" and bool(q.strip())
     if q.strip():
-        conditions.append("""(id::text = %(term)s OR
-            strpos(lower(username_snapshot),lower(%(term)s))>0 OR
-            strpos(lower(api_key_name_snapshot),lower(%(term)s))>0 OR
-            strpos(lower(full_prompt),lower(%(term)s))>0)""")
         params["term"]=q.strip()
-    sql="""SELECT id::text AS id, created_at AS at, username_snapshot AS username,
-        api_key_name_snapshot AS key, left(full_prompt,140) AS preview
-        FROM public.prompt_audit_events WHERE """+" AND ".join(conditions)+" ORDER BY id DESC LIMIT %(limit)s"
+        if not body_search:
+            matches=["e.id::text = %(term)s","strpos(lower(e.username_snapshot),lower(%(term)s))>0",
+                     "strpos(lower(e.api_key_name_snapshot),lower(%(term)s))>0"]
+            if scope=="all":
+                matches.append("strpos(lower(e.full_prompt),lower(%(term)s))>0")
+            conditions.append("("+" OR ".join(matches)+")")
+    # Limit index-ordered candidates before touching TOASTed prompt bodies.
+    # For a body search the extra candidate signals that another block exists.
+    batch_size=64 if body_search else PAGE
+    params["limit"]=batch_size+1
+    sql="""WITH batch AS MATERIALIZED (
+        SELECT e.id, e.created_at, e.username_snapshot, e.api_key_name_snapshot, e.full_prompt
+        FROM public.prompt_audit_events e WHERE """+" AND ".join(conditions)+"""
+        ORDER BY e.created_at DESC, e.id DESC LIMIT %(limit)s
+    ) SELECT b.id::text AS id, b.created_at AS at, b.username_snapshot AS username,
+        b.api_key_name_snapshot AS key, left(b.full_prompt,140) AS preview"""
+    if body_search:
+        sql+=", strpos(lower(b.full_prompt), lower(%(term)s)) > 0 AS matched"
+    sql+=" FROM batch b ORDER BY b.created_at DESC, b.id DESC"
     try:
         with source.open_source(source.get_platform(pid)) as pg:
             pg.execute("SET LOCAL statement_timeout = '12s'")
             rows=pg.execute(sql,params).fetchall()
     except source.SourceError as exc:
+        if getattr(exc.__cause__, "sqlstate", None)=="57014":
+            raise HTTPException(504,"原始提交查询被取消或超时，请稍后重试，或按账号 / Key 检索。") from exc
         raise HTTPException(exc.code,str(exc)) from exc
+    if body_search:
+        matches=[r for r in rows[:batch_size] if r.pop("matched")]
+        more=len(matches)>PAGE or len(rows)>batch_size
+        cursor=None
+        if len(matches)>PAGE:
+            cursor=matches[PAGE-1]["id"]
+        elif more:
+            cursor=rows[batch_size-1]["id"]
+        return {"rows":matches[:PAGE],"more":more,"next_before":cursor}
     return {"rows":rows[:PAGE],"more":len(rows)>PAGE}
 
 

@@ -19,7 +19,6 @@ async function loadPage(){
   if(p==="audit" && ["questions","raw"].includes(state.auditPeriod)){
     state.data={};
     render();
-    await openRecordSearch();
     return;
   }
   $("#app").innerHTML=heading("")+panel("正在读取数据",'<div class="sub" role="status">加载中…</div>');
@@ -38,6 +37,7 @@ async function loadPage(){
 function render(){
   if(state.data){
     $("#app").innerHTML=views[state.page]();
+    if($("#record-list"))return openRecordSearch();
     loadMonitor();
   }
 }

@@ -8,7 +8,7 @@ function recordSearchView(tabs){
   const raw=state.auditPeriod==="raw";
   const title=raw?"原始提交":"去重提问";
   const hint=raw?"按北京时间选择日期，直接从 Sub2 查询提交的 full_prompt。":"查看中控台已保存的总结依据，次数与时间覆盖已采集的全部历史。";
-  return heading(hint,tabs)+panel(title,'<div id="record-tools"></div><div id="record-list" aria-live="polite"></div>');
+  return heading(hint,tabs)+panel(title,'<div id="record-tools"></div><div id="record-list" aria-live="polite">正在读取…</div>');
 }
 
 async function openRecordSearch(){
@@ -25,9 +25,10 @@ async function openRecordSearch(){
       if(!items.length){host.innerHTML=empty("请先在平台管理配置 Sub2 来源");return;}
       const day=recordDate.format(new Date()).slice(0,10);
       scope=select("platform","来源平台",items.map(p=>[p.id,p.name]),items[0].id)
-        +input("day",day,"date",'aria-label="提交日期（北京时间）" required');
+        +input("day",day,"date",'aria-label="提交日期（北京时间）" required')
+        +select("scope","检索字段",[["identity","事件 ID / 账号 / Key"],["body","提交正文"]],"identity");
     }
-    const hint=raw?"事件 ID、账号、Key 或原文":"姓名、工号、账号、Key 或提问正文";
+    const hint=raw?"输入关键词（可选）":"姓名、工号、账号、Key 或提问正文";
     tools.innerHTML='<form class="tools record-tools" data-form="auditRecords">'+scope
       +input("q","","search",'aria-label="'+hint+'" placeholder="'+hint+'" maxlength="160"')
       +'<button class="btn primary" type="submit">查询</button></form>';
@@ -43,6 +44,18 @@ async function searchRecords(form){
   await pageRecords(0);
 }
 
+function questionCards(rows){
+  return '<ol class="question-stream" aria-label="去重提问，最近出现优先">'+rows.map((r,i)=>{
+    const more=r.truncated??(Array.from(r.preview).length>=140);
+    return '<li class="question-entry"><header><strong>'+esc(r.employee||r.emp_no)+'</strong>'
+      +'<span>'+esc(r.emp_no)+'</span><time datetime="'+esc(r.last)+'">最近 '+esc(auditTime(r.last))+'</time></header>'
+      +'<div class="question-bubble"><p>'+esc(r.preview)+(more?'…':'')+'</p>'
+      +(more?button("查看全文","recordDetail",i,"question-open"):"")+'</div>'
+      +'<footer><b>出现 '+fmt(r.count)+' 次</b><span>首次 '+esc(auditTime(r.first))+'</span>'
+      +[r.username,r.key].filter(Boolean).map((s)=>'<span>'+esc(s)+'</span>').join("")+'</footer></li>';
+  }).join("")+'</ol>';
+}
+
 async function pageRecords(page){
   const l=recordList, request=++l.request;
   const params=new URLSearchParams({q:l.query.q||""});
@@ -50,6 +63,7 @@ async function pageRecords(page){
   if(l.raw){
     path="raw/"+encodeURIComponent(l.query.platform);
     params.set("day",l.query.day);
+    params.set("scope",l.query.scope);
     if(l.cursors[page])params.set("before",l.cursors[page]);
   }else params.set("offset",String(page*25));
   l.host.textContent="正在查询…";
@@ -57,18 +71,24 @@ async function pageRecords(page){
     const result=await api("audit-records/"+path+"?"+params);
     if(!l.host.isConnected||request!==l.request)return;
     l.page=page;l.rows=result.rows;
-    if(l.raw && result.more)l.cursors[page+1]=result.rows.at(-1).id;
-    const rows=result.rows.map((r,i)=>{
-      const preview='<button type="button" class="record-preview" data-action="recordDetail" data-value="'+i+'">'+esc(r.preview||"查看空正文")+'</button>';
-      const who=[r.username,r.key].map(x=>esc(x||"—")).join("<br>");
-      if(l.raw)return [esc(r.id),esc(recordDate.format(new Date(r.at))),who,preview];
-      return [esc(r.employee)+'<small class="sub"> '+esc(r.emp_no)+'</small>',who,fmt(r.count),
-        esc(auditTime(r.first))+"<br>"+esc(auditTime(r.last)),preview];
-    });
-    const headers=l.raw?["事件 ID","提交时间","账号 / Key","原始提交 · 点击展开"]:["员工","账号 / Key","出现次数","首次 / 最近出现","去重提问 · 点击展开"];
-    l.host.innerHTML=(rows.length?table(headers,rows):empty("没有匹配的记录"))
-      +'<div class="record-pager">'+(page?button("上一页","recordPage",page-1):"")
-      +'<span>第 '+(page+1)+' 页</span>'+(result.more?button("下一页","recordPage",page+1):"")+'</div>';
+    if(l.raw && result.more)l.cursors[page+1]=result.next_before??result.rows.at(-1).id;
+    let content;
+    if(!result.rows.length){
+      const message=result.more?"本批提交中没有匹配正文，可继续向前查找。":
+        l.query.q.trim()?(page && l.query.scope==="body"?"后续提交中没有匹配的正文":"没有匹配的记录"):
+        l.raw?"当天没有原始提交":"当前授权范围内暂无已归属的去重提问，请核对平台采集范围和人员绑定。";
+      content=empty(result.empty_reason||message);
+    }else if(l.raw){
+      const rows=result.rows.map((r,i)=>{
+        const preview='<button type="button" class="record-preview" data-action="recordDetail" data-value="'+i+'">'+esc(r.preview||"查看空正文")+'</button>';
+        const who=[r.username,r.key].map(x=>esc(x||"—")).join("<br>");
+        return [esc(r.id),esc(recordDate.format(new Date(r.at))),who,preview];
+      });
+      content=table(["事件 ID","提交时间","账号 / Key","原始提交 · 点击展开"],rows);
+    }else content=questionCards(result.rows);
+    const next=l.raw && l.query.scope==="body" && l.query.q.trim()?"继续查找":"下一页";
+    l.host.innerHTML=content+((page||result.more)?'<div class="record-pager">'+(page?button("上一页","recordPage",page-1):"")
+      +'<span>第 '+(page+1)+' 页</span>'+(result.more?button(next,"recordPage",page+1):"")+'</div>':"");
   }catch(err){
     if(l.host.isConnected&&request===l.request)l.host.innerHTML='<p class="error">'+esc(err.message)+'</p>'+button("重试","recordPage",page);
   }
