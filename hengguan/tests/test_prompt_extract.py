@@ -5,7 +5,7 @@ import hashlib
 import pytest
 import sqlalchemy as sa
 
-from hg import prompt_extract as extract, source
+from hg import prompt_extract as extract, source, prompt_results
 from hg.identity import bindings, employees
 
 
@@ -24,12 +24,12 @@ class Pg:
         if "max(id) AS last_id" in query:
             ids=[n for n in (1,2,3) if n>params["after"]][:params["n"]]
             return Results([dict(last_id=max(ids,default=None),water=self.when,scanned=len(ids))])
-        if "SELECT DISTINCT username_snapshot" in query:
-            return Results([])
         assert "NULLIF(BTRIM(SPLIT_PART" in query and "user_prompt !~*" in query
         assert params["sep"] == "\n\nYou are Codex"
-        assert params["users"]==[] and params["keys"]==[8]
-        assert params["selected_users"]==["测试用户"] and params["selected_keys"]==["测试昵称"]
+        if params["selected_users"]:
+            assert params["selected_keys"]==["测试昵称"] and "AND EXISTS" in query
+        else:
+            assert "AND EXISTS" not in query
         n=params["until"]
         if self.crash and n==2:
             raise RuntimeError("interrupted")
@@ -70,9 +70,10 @@ def test_encrypted_extraction_and_resume(monkeypatch,tmp_path):
         with engine.begin() as c:
             assert list(c.scalars(sa.select(extract.sql_prompts.c.source_id).order_by(extract.sql_prompts.c.source_id)))==[1,3]
             c.execute(extract.targets.delete())
-        assert extract.ingest(pg,pid,token,schema)["targets"]==0
+            c.execute(bindings.delete())
+        assert extract.ingest(pg,pid,token,schema,batch_size=1)["matched"]==2
         with engine.connect() as c:
-            assert source.stream_state(c,pid,extract.STREAM)["status"]=="not_configured"
-            assert c.scalar(sa.select(sa.func.count()).select_from(extract.sql_prompts))==0
+            assert source.stream_state(c,pid,extract.STREAM)["status"]=="idle"
+            assert c.scalar(sa.select(prompt_results.results.c.repeat_count))==2
     finally:
         engine.dispose()

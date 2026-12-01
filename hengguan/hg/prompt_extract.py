@@ -20,7 +20,7 @@ SEPARATOR = "\n\nYou are Codex"
 EXCLUDED = (r"^(you are|# overview|<in-app-browser-context|## memory writing agent|"
             r"analyze this rollout|\.inspect|this block is automatically)")
 STREAM = "sql_prompts"
-RULE_VERSION = "codex-prefix-1"
+RULE_VERSION = "codex-prefix-2"
 
 
 class EncryptedPrompt(sa.TypeDecorator):
@@ -66,57 +66,39 @@ def available(schema):
 
 
 def scope(conn, pid):
-    from .identity import bindings, employees
-    b = bindings
-    pairs = list(conn.execute(sa.select(b.c.kind,b.c.source_id)
-        .join(employees,employees.c.emp_no == b.c.emp_no)
-        .where(b.c.platform_id == pid).order_by(b.c.kind,b.c.source_id)))
-    users = [identity for kind,identity in pairs if kind == "account"]
-    keys = [identity for kind,identity in pairs if kind == "key"]
     selected = [(r.username,r.api_key_name) for r in conn.execute(sa.select(
         targets.c.username,targets.c.api_key_name).where(targets.c.platform_id==pid)
         .order_by(targets.c.selector))]
-    signature = hashlib.sha256(json.dumps([RULE_VERSION,users,keys,selected]).encode()).hexdigest()
-    return signature, users, keys, selected
-
-
-def discover_targets(pg, predicate="TRUE"):
-    """Discover recent snapshot pairs without a blocking source-table DISTINCT."""
-    rows = list(pg.execute(f"""
-        SELECT username_snapshot, api_key_name_snapshot
-          FROM public.prompt_audit_events
-         WHERE {predicate}
-           AND NULLIF(BTRIM(username_snapshot), '') IS NOT NULL
-           AND NULLIF(BTRIM(api_key_name_snapshot), '') IS NOT NULL
-         ORDER BY id DESC
-         LIMIT 5000
-    """, {"sep": SEPARATOR}))
-    pairs = {(row["username_snapshot"], row["api_key_name_snapshot"]) for row in rows}
-    return sorted(pairs)
+    signature = hashlib.sha256(json.dumps([RULE_VERSION,selected]).encode()).hexdigest()
+    return signature, selected
 
 
 def prepare_progress(conn,pid,token):
     from . import source as s
     from .prompt_results import results
     s.heartbeat(conn,pid,token)
-    signature,users,keys,selected = scope(conn,pid)
+    signature,selected = scope(conn,pid)
     saved = conn.scalar(sa.select(scopes.c.signature).where(scopes.c.platform_id == pid))
     state = s.stream_state(conn,pid,STREAM)
     if saved != signature:
         # Revocations take effect before repopulation; never let previously selected
         # labels remain by accident after same-ID renames or a narrower scope.
-        conn.execute(sql_prompts.delete().where(sql_prompts.c.platform_id == pid))
-        if results.name in sa.inspect(conn).get_table_names():
+        if selected:
+            conn.execute(sql_prompts.delete().where(sql_prompts.c.platform_id == pid))
             conn.execute(results.delete().where(results.c.platform_id == pid))
         s.upsert(conn,scopes,[{"platform_id":pid,"signature":signature}])
         state.update(cursor=0,watermark=None)
     state.update(status="running",error=None,updated_at=s.now())
     s.upsert(conn,s.progress,[state])
-    return state,users,keys,selected
+    return state,selected
 
 
-def extracted_query(predicate):
+def extracted_query(predicate, selected):
     """Only the eligible prefix leaves PostgreSQL; the original transcript stays on the source."""
+    pair_filter = """AND EXISTS (SELECT 1 FROM unnest(%(selected_users)s::text[],%(selected_keys)s::text[])
+                      AS chosen(username,key_name) WHERE chosen.username=e.username_snapshot
+                      AND chosen.key_name=e.api_key_name_snapshot)""" if selected else """AND NULLIF(BTRIM(e.username_snapshot), '') IS NOT NULL
+                     AND NULLIF(BTRIM(e.api_key_name_snapshot), '') IS NOT NULL"""
     return f"""
       SELECT id AS source_id, user_id, api_key_id AS key_id,
              username_snapshot AS username, api_key_name_snapshot AS api_key_name, created_at AS at,
@@ -125,27 +107,22 @@ def extracted_query(predicate):
                      NULLIF(BTRIM(SPLIT_PART(e.full_prompt, %(sep)s, 1)), '') AS user_prompt
                 FROM public.prompt_audit_events e
                WHERE {predicate}
-                 AND EXISTS (SELECT 1 FROM unnest(%(selected_users)s::text[],%(selected_keys)s::text[])
-                      AS chosen(username,key_name) WHERE chosen.username=e.username_snapshot
-                      AND chosen.key_name=e.api_key_name_snapshot)
+                 {pair_filter}
                  AND e.full_prompt <> '' AND POSITION(%(sep)s IN e.full_prompt) > 0
              ) extracted
        WHERE user_prompt !~* %(excluded)s ORDER BY id"""
 
 
-def sync_range(pg,conn,pid,users,keys,selected,predicate,params,local_range):
+def sync_range(pg,conn,pid,selected,predicate,params,local_range):
     from .prompt_results import rebuild
     condition = (sql_prompts.c.platform_id == pid) & local_range
     # The entire range is replaced in one transaction, including rows that no
     # longer satisfy filters on a day replay.
     changed = set(conn.scalars(sa.select(sql_prompts.c.digest).distinct().where(condition)))
     conn.execute(sql_prompts.delete().where(condition))
-    if not selected:
-        rebuild(conn, pid, changed)
-        return 0
     rows = []
-    for record in pg.execute(extracted_query(predicate), {
-        **params, "sep":SEPARATOR, "excluded":EXCLUDED, "users":users, "keys":keys,
+    for record in pg.execute(extracted_query(predicate,selected), {
+        **params, "sep":SEPARATOR, "excluded":EXCLUDED,
         "selected_users":[name for name,_ in selected],"selected_keys":[key for _,key in selected]}):
         text = record["text"]
         rows.append({**record, "at":record["at"].astimezone(timezone.utc).replace(tzinfo=None),
@@ -165,21 +142,7 @@ def ingest(pg,pid,token,schema,*,day=None,batch_size=1000,max_batches=None):
             s.record_state(conn,pid,STREAM,"unavailable")
         return {"matched":0,"scanned":0,"supported":False}
     with s.engine.begin() as conn:
-        state,users,keys,selected = prepare_progress(conn,pid,token)
-        if not selected:
-            discovered = discover_targets(pg)
-            if discovered:
-                rows = []
-                for username, key_name in discovered:
-                    selector = hashlib.sha256(json.dumps(
-                        [username,key_name], ensure_ascii=False).encode()).hexdigest()
-                    rows.append(dict(platform_id=pid, selector=selector,
-                                     username=username, api_key_name=key_name))
-                s.upsert(conn,targets,rows)
-                state,users,keys,selected = prepare_progress(conn,pid,token)
-            else:
-                s.record_state(conn,pid,STREAM,"not_configured")
-                return {"matched":0,"scanned":0,"supported":True,"targets":0}
+        state,selected = prepare_progress(conn,pid,token)
     after = 0 if day else state["cursor"]
     batches = matched = scanned = 0
     params = {"n":min(batch_size,1000)}
@@ -202,7 +165,7 @@ def ingest(pg,pid,token,schema,*,day=None,batch_size=1000,max_batches=None):
             local &= (sql_prompts.c.at>=params["start"].replace(tzinfo=None)) & (sql_prompts.c.at<params["end"].replace(tzinfo=None))
         with s.engine.begin() as conn:
             s.heartbeat(conn,pid,token)
-            matched += sync_range(pg,conn,pid,users,keys,selected,
+            matched += sync_range(pg,conn,pid,selected,
                 "e.id > %(after)s AND e.id <= %(until)s"+dates,params,local)
             if not day:
                 water=window["water"].astimezone(timezone.utc).replace(tzinfo=None)

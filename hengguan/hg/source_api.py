@@ -81,3 +81,18 @@ def reconcile_platform(pid: str, day: date, _user=Depends(admin)):
     except Exception as exc:
         fail(exc)
 
+
+@router.post("/api/platforms/{pid}/prompt-scope/automatic")
+def automatic_prompt_scope(pid: str, _user=Depends(admin)):
+    """Switch a previously selected list of snapshot pairs to automatic collection."""
+    from .db import engine
+    from .prompt_extract import targets
+    from .source import get_platform
+    try:
+        get_platform(pid)
+        with engine.begin() as conn:
+            removed = conn.execute(targets.delete().where(targets.c.platform_id==pid)).rowcount
+        return {"automatic": True, "removed_selectors": removed}
+    except SourceError as exc:
+        fail(exc)
+

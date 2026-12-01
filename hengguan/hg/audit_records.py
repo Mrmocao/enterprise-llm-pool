@@ -11,7 +11,6 @@ from .identity import employees, ownership
 from .prompt_results import results
 from .prompt_views import iso
 from . import source
-from .prompt_extract import targets
 
 router = APIRouter(prefix="/api/audit-records")
 PAGE = 25
@@ -20,14 +19,17 @@ PAGE = 25
 def grouped_results(user):
     r = results.c
     join, owner, _ = ownership(results)
-    groups = sa.select(owner.label("owner"), sa.func.min(r.id).label("id"),
+    # Admin counts use the source identity. Attribute the group only when all
+    # contributing keys belong to the same employee.
+    one_owner = sa.case((sa.and_(sa.func.count(owner)==sa.func.count(),
+                         sa.func.min(owner)==sa.func.max(owner)),sa.func.min(owner)))
+    groups = sa.select(one_owner.label("owner"), sa.func.min(r.id).label("id"),
         sa.func.sum(r.repeat_count).label("used_times"), sa.func.min(r.first_at).label("first_at"),
-        sa.func.max(r.last_at).label("last_at")).select_from(join).where(employees.c.emp_no.is_not(None))
+        sa.func.max(r.last_at).label("last_at")).select_from(join)
     if user["role"] != "admin":
         groups = groups.where(employees.c.studio == user["studio"])
-    else:
-        groups = groups.where(sa.or_(employees.c.emp_no.is_not(None), owner.is_(None)))
-    g = groups.group_by(owner, r.identity_hash).subquery()
+        groups = groups.group_by(owner)
+    g = groups.group_by(r.identity_hash).subquery()
     return sa.select(g, employees.c.name, r.platform_id, r.username, r.api_key_name, r.text).select_from(
         g.join(results, g.c.id == r.id).outerjoin(employees, employees.c.emp_no == g.c.owner)
     ).order_by(g.c.last_at.desc(), g.c.id)
@@ -53,7 +55,7 @@ def questions(q: str = Query("", max_length=160), offset: int = Query(0, ge=0), 
                     if offset:
                         offset -= 1
                         continue
-                rows.append(dict(id=row["id"], employee=row["name"], emp_no=row["owner"],
+                rows.append(dict(id=row["id"], employee=row["name"] or "待归属", emp_no=row["owner"] or "",
                     platform=row["platform_id"], username=row["username"], key=row["api_key_name"],
                     first=iso(row["first_at"]), last=iso(row["last_at"]), count=int(row["used_times"]),
                     preview=row["text"][:140], truncated=len(row["text"])>140))
@@ -62,15 +64,14 @@ def questions(q: str = Query("", max_length=160), offset: int = Query(0, ge=0), 
         finally:
             stream.close()
         if not rows and not term and not offset and user["role"]=="admin":
-            if not c.scalar(sa.select(targets.c.selector).limit(1)):
-                return {"rows":[],"more":False,"empty_reason":"来源平台暂未采集到可提取的用户提问，请检查源库审计表和采集任务状态。"}
+            return {"rows":[],"more":False,"empty_reason":"暂未采集到符合提取规则的提问。可在平台管理查看提问采集进度。"}
     return {"rows":rows[:PAGE],"more":len(rows)>PAGE}
 
 
 @router.get("/questions/{result_id}")
 def question(result_id: str, user=Depends(current_user)):
     join, owner, _ = ownership(results)
-    stmt = sa.select(results.c.text).select_from(join).where(results.c.id==result_id, employees.c.emp_no.is_not(None))
+    stmt = sa.select(results.c.text).select_from(join).where(results.c.id==result_id)
     if user["role"]!="admin":
         stmt=stmt.where(employees.c.studio==user["studio"])
     with engine.connect() as c:

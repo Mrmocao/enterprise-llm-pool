@@ -167,7 +167,7 @@ async function loadPromptHistory(scope="all",offset=0){
     const next=offset+result.rows.length<result.total?button("下一页提问","promptPage",offset+result.limit):"";
     target.dataset.scope=scope;
     target.innerHTML='<div class="activity-prompts-heading"><div><h3>去重提问</h3><small>'+fmt(result.total)+' 条'+(rows.length?' · '+fmt(offset+1)+'–'+fmt(offset+rows.length):'')+'</small></div>'
-      +segments({all:"全部历史",period:"本期"},scope,"promptScope")+'</div>'+(rows.length?rows.join(""):empty("当前范围暂无提取出的用户提问。采集范围按源用户名与 API Key 名称组合设置。"))+'<div class="btns">'+previous+next+'</div>';
+      +segments({all:"全部历史",period:"本期"},scope,"promptScope")+'</div>'+(rows.length?rows.join(""):empty("当前范围暂无提取出的用户提问。可在平台管理查看采集进度。"))+'<div class="btns">'+previous+next+'</div>';
   }catch(err){
     if(target.isConnected&&Number(target.dataset.request)===request){
       target.dataset.scope=scope;
