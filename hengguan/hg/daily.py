@@ -3,11 +3,13 @@ from collections import defaultdict
 from datetime import datetime, time, timedelta
 from hashlib import sha256
 import json
+from time import monotonic
 
 import sqlalchemy as sa
 
 from .db import metadata
 from .identity import bindings, employees, ownership
+from . import rollup
 from .source import CST, day_changes, money, platforms, upsert, usage
 
 DAY = timedelta(days=1)
@@ -66,30 +68,60 @@ def versions(conn, first, last, platform_id=""):
     return expected, recorded
 
 
-def raw_rows(conn, pid, first, last):
-    # Filter with the (platform_id, at) index before grouping by local calendar day.
-    at = usage.c.at
+def identity_totals(conn, table, pid, low, high):
+    # Collapse repeated requests before joining account and key bindings.
+    at = table.c.at
     day = (sa.func.date(at,"+8 hours") if conn.dialect.name=="sqlite"
            else sa.func.date(sa.func.timestampadd(sa.literal_column("HOUR"),8,at)))
     day = sa.type_coerce(day,sa.Date)
-    joined,owner,_ = ownership(usage)
+    dims = [day.label("day"), table.c.platform_id, table.c.user_id, table.c.key_id,
+            table.c.group_name]
+    requests = sa.func.sum(table.c.requests) if table is rollup.hourly else sa.func.count()
+    return sa.select(*dims, requests.label("requests"),
+        sa.func.sum(table.c.tokens).label("tokens"), sa.func.sum(table.c.cost).label("cost")
+    ).where(table.c.platform_id==pid, rollup.time_range(conn,table,low,high)).group_by(*dims)
+
+
+def source_rows(conn, pid, first, last):
+    low, high = midnight(first), midnight(last+DAY)
+    # Hourly versions track UTC dates. Both edges of a Beijing date range are
+    # inside UTC days, so clip each source slice to the requested half-open range.
+    d, b = day_changes.c, rollup.built.c
+    current_hours = set(conn.scalars(sa.select(d.day).join(rollup.built,
+        sa.and_(d.platform_id==b.platform_id,d.day==b.day,d.revision==b.revision)
+    ).where(d.platform_id==pid,d.day.between(low.date(),high.date()))))
+    parts = []
+    start = low
+    while start < high:
+        covered = start.date() in current_hours
+        end = datetime.combine(start.date()+DAY,time.min)
+        while end < high and (end.date() in current_hours) == covered:
+            end += DAY
+        end = min(end,high)
+        table = rollup.hourly if covered else usage
+        parts.append(identity_totals(conn,table,pid,start,end))
+        start = end
+    facts = (parts[0] if len(parts)==1 else sa.union_all(*parts)).subquery()
+    joined,owner,_ = ownership(facts)
     person = sa.func.coalesce(owner,"")
-    group = sa.func.coalesce(usage.c.group_name,"")
-    return sa.select(day.label("day"), person.label("emp_no"), group.label("group_name"),
-        sa.func.count().label("requests"), sa.func.sum(usage.c.tokens).label("tokens"),
-        sa.func.sum(usage.c.cost).label("cost")).select_from(joined).where(
-            usage.c.platform_id==pid, at>=midnight(first), at<midnight(last+DAY)
-        ).group_by(day,person,group)
+    group = sa.func.coalesce(facts.c.group_name,"")
+    return sa.select(facts.c.day, person.label("emp_no"), group.label("group_name"),
+        sa.func.sum(facts.c.requests).label("requests"), sa.func.sum(facts.c.tokens).label("tokens"),
+        sa.func.sum(facts.c.cost).label("cost")).select_from(joined).group_by(facts.c.day,person,group)
 
 
-def rebuild(engine, limit=8, today=None):
+def rebuild(engine, limit=8, today=None, time_budget=None):
+    started = monotonic()
     today = today or datetime.now(CST).date()
     with engine.connect() as conn:
         consistent_snapshot(conn)
         expected, recorded = versions(conn,today-59*DAY,today)
         pending = sorted((k for k,v in expected.items() if recorded.get(k)!=v),
                          key=lambda k:(k[1],k[0]), reverse=True)
+    completed = 0
     for pid, day in pending[:limit]:
+        if completed and time_budget is not None and monotonic()-started >= time_budget:
+            break
         with engine.connect() as conn:
             consistent_snapshot(conn)
             # Capture versions and facts in the same snapshot. Concurrent updates
@@ -98,12 +130,13 @@ def rebuild(engine, limit=8, today=None):
             prev, rev, digest = current[pid,day]
             upsert(conn,built,[dict(platform_id=pid,day=day,previous_revision=prev,
                                     current_revision=rev,binding_hash=digest)])
-            rows = [dict(r,platform_id=pid) for r in conn.execute(raw_rows(conn,pid,day,day)).mappings()]
+            rows = [dict(r,platform_id=pid) for r in conn.execute(source_rows(conn,pid,day,day)).mappings()]
             conn.execute(daily.delete().where(daily.c.platform_id==pid,daily.c.day==day))
             if rows:
                 conn.execute(daily.insert(),rows)
             conn.commit()
-    return len(pending[:limit])
+        completed += 1
+    return completed
 
 
 def overview_rows(conn, first, last, user, platform_id, studio):
@@ -123,10 +156,10 @@ def overview_rows(conn, first, last, user, platform_id, studio):
         start = end = days[0]
         for day in days[1:]:
             if day != end+DAY:
-                queries.append(raw_rows(conn,pid,start,end))
+                queries.append(source_rows(conn,pid,start,end))
                 start = day
             end = day
-        queries.append(raw_rows(conn,pid,start,end))
+        queries.append(source_rows(conn,pid,start,end))
     if not queries:
         return
     # Execute source slices separately to avoid DB limits on UNIONs for many platforms.

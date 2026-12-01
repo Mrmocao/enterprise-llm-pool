@@ -163,3 +163,27 @@ def test_overview_daily_cold_partial_warm_and_rebind(db):
     check()
     daily.rebuild(db,300,TODAY)
     check()
+
+
+def test_daily_fallback_mixes_hourly_stale_and_legacy_utc_days(db):
+    from hg import daily
+    start = TODAY - timedelta(days=2)
+    local_midnight = datetime.combine(start, datetime.min.time())
+    with db.begin() as c:
+        for i, hours in enumerate([-1, 0, 0, 8, 24, 32, 72], 1):
+            put(c,"A",i,1,"X",i,local_midnight+timedelta(hours=hours))
+    rollup.rebuild(60)
+    with db.begin() as c:
+        put(c,"A",8,1,"X",8,local_midnight+timedelta(hours=8))
+        c.execute(source.day_changes.delete().where(source.day_changes.c.day==start+timedelta(days=1)))
+        query = daily.source_rows(c,"A",start,TODAY)
+        assert "FROM hg_hourly" in str(query) and "FROM hg_usage" in str(query)
+        def result(query):
+            return {r.day:(r.emp_no,r.requests,r.tokens,r.cost) for r in c.execute(query)}
+        expected = {start:("甲",4,17,Decimal("17e-12")),
+                    start+timedelta(days=1):("甲",2,11,Decimal("11e-12"))}
+        assert result(query) == expected
+    daily.rebuild(db,60,TODAY)
+    with db.connect() as c:
+        rows = list(daily.overview_rows(c,start,TODAY,VIEWER,"A","技术组"))
+        assert {r.day:(r.emp_no,r.requests,r.tokens,r.cost) for r in rows} == expected

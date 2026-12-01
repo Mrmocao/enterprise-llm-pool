@@ -108,7 +108,7 @@ def collection_loop(once, pool):
         except Exception:
             log.exception("小时汇总失败，将在下一轮重试")
         try:
-            rebuild_daily(engine)
+            rebuild_daily(engine, limit=60, time_budget=20)
         except Exception:
             log.exception("按日汇总失败，将在下一轮重试")
         if last_ops is None or time.monotonic() - last_ops >= 900:

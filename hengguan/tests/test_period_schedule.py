@@ -158,6 +158,7 @@ def test_worker_summary_independent_and_single_flight(monkeypatch):
     monkeypatch.setattr(worker,"list_platforms",lambda:[])
     monkeypatch.setattr(worker,"run_periodic",lambda:None)
     monkeypatch.setattr(worker,"rebuild",lambda _:None)
+    monkeypatch.setattr(worker,"rebuild_daily",lambda *args,**kwargs:None)
     monkeypatch.setattr(worker,"run_scheduled",work)
     monkeypatch.setattr(worker.time,"sleep",tick)
     with ThreadPoolExecutor(max_workers=1) as pool, pytest.raises(Finished):
