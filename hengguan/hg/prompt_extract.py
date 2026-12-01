@@ -86,8 +86,6 @@ def discover_targets(pg, predicate="TRUE"):
         SELECT username_snapshot, api_key_name_snapshot
           FROM public.prompt_audit_events
          WHERE {predicate}
-           AND full_prompt <> ''
-           AND POSITION(%(sep)s IN full_prompt) > 0
            AND NULLIF(BTRIM(username_snapshot), '') IS NOT NULL
            AND NULLIF(BTRIM(api_key_name_snapshot), '') IS NOT NULL
          ORDER BY id DESC
