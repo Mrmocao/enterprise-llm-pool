@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/audit-records")
 PAGE = 25
 
 
-def grouped_results(user):
+def grouped_results(user, username="", key_name=""):
     r = results.c
     join, owner, _ = ownership(results)
     # Admin counts use the source identity. Attribute the group only when all
@@ -29,6 +29,9 @@ def grouped_results(user):
     if user["role"] != "admin":
         groups = groups.where(employees.c.studio == user["studio"])
         groups = groups.group_by(owner)
+    for column,value in ((r.username,username),(r.api_key_name,key_name)):
+        if value:
+            groups = groups.where(column==value)
     g = groups.group_by(r.identity_hash).subquery()
     return sa.select(g, employees.c.name, r.platform_id, r.username, r.api_key_name, r.text).select_from(
         g.join(results, g.c.id == r.id).outerjoin(employees, employees.c.emp_no == g.c.owner)
@@ -36,8 +39,9 @@ def grouped_results(user):
 
 
 @router.get("/questions")
-def questions(q: str = Query("", max_length=160), offset: int = Query(0, ge=0), user=Depends(current_user)):
-    stmt = grouped_results(user)
+def questions(q: str = Query("", max_length=160), offset: int = Query(0, ge=0), user=Depends(current_user),
+              username: str = "", key_name: str = ""):
+    stmt = grouped_results(user,username,key_name)
     term = q.strip().casefold()
     if not term:
         stmt = stmt.offset(offset).limit(PAGE+1)
@@ -63,7 +67,7 @@ def questions(q: str = Query("", max_length=160), offset: int = Query(0, ge=0), 
                     break
         finally:
             stream.close()
-        if not rows and not term and not offset and user["role"]=="admin":
+        if not rows and not any((term,offset,username,key_name)) and user["role"]=="admin":
             return {"rows":[],"more":False,"empty_reason":"暂未采集到符合提取规则的提问。可在平台管理查看提问采集进度。"}
     return {"rows":rows[:PAGE],"more":len(rows)>PAGE}
 

@@ -66,23 +66,17 @@ def rebuild(limit=8):
 
 def read_facts(c, low, high):
     """Select compacted days and only uncovered raw days in the same DB snapshot."""
-    d,b=day_changes.c,built.c
-    revisions=c.execute(sa.select(d.platform_id,d.day,d.revision,b.revision).select_from(
-        day_changes.outerjoin(built,(d.platform_id==b.platform_id)&(d.day==b.day)))
-        .where(d.day>=low.date(),d.day<=high.date())).all()
-    columns=["platform_id","at","user_id","key_id","model","group_name","tokens","cost"]
-    def ranged(tab):
-        return time_range(c,tab,low,high)
-    # Inserts through the collector always carry a day revision. The correlated
-    # check also handles manually restored/legacy facts without revision rows.
-    def covered(tab):
-        return sa.exists(sa.select(1).select_from(built.join(day_changes,(d.platform_id==b.platform_id)&(d.day==b.day)&(d.revision==b.revision)))
-            .where(b.platform_id==tab.c.platform_id,b.day==sa.func.date(tab.c.at)))
-    raw=sa.select(*(usage.c[k] for k in columns),sa.literal(1).label("requests")).where(ranged(usage))
-    compact=sa.select(*(hourly.c[k] for k in columns),hourly.c.requests).where(ranged(hourly))
-    if revisions and all(row[2]==row[3] for row in revisions):
-        return compact.subquery("facts")
-    if not any(row[2]==row[3] for row in revisions):
-        return raw.subquery("facts")
-    return compact.where(covered(hourly)).union_all(raw.where(~covered(usage))).subquery("facts")
-
+    ids = c.scalars(sa.select(usage.c.platform_id).distinct()).all()
+    ranges = {hourly: [], usage: []}
+    for pid in ids:
+        for table,start,end in source_slices(c,pid,low,high):
+            ranges[table].append(sa.and_(table.c.platform_id==pid,time_range(c,table,start,end)))
+    columns = ["platform_id","at","user_id","key_id","model","group_name","tokens","cost"]
+    parts = []
+    for table, predicates in ranges.items():
+        if predicates:
+            count = hourly.c.requests if table is hourly else sa.literal(1).label("requests")
+            parts.append(sa.select(*(table.c[k] for k in columns),count).where(sa.or_(*predicates)))
+    if not parts:
+        return sa.select(*(hourly.c[k] for k in columns),hourly.c.requests).where(sa.false()).subquery("facts")
+    return (parts[0] if len(parts)==1 else sa.union_all(*parts)).subquery("facts")

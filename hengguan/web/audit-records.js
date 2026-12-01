@@ -27,6 +27,9 @@ async function openRecordSearch(){
       scope=select("platform","来源平台",items.map(p=>[p.id,p.name]),items[0].id)
         +input("day",day,"date",'aria-label="提交日期（北京时间）" required')
         +select("scope","检索字段",[["identity","事件 ID / 账号 / Key"],["body","提交正文"]],"identity");
+    }else{
+      scope=input("username","","search",'aria-label="源用户名" placeholder="源用户名（可选）"')
+        +input("key_name","","search",'aria-label="Key 名称" placeholder="Key 名称（可选）"');
     }
     const hint=raw?"输入关键词（可选）":"姓名、工号、账号、Key 或提问正文";
     tools.innerHTML='<form class="tools record-tools" data-form="auditRecords">'+scope
@@ -65,7 +68,10 @@ async function pageRecords(page){
     params.set("day",l.query.day);
     params.set("scope",l.query.scope);
     if(l.cursors[page])params.set("before",l.cursors[page]);
-  }else params.set("offset",String(page*25));
+  }else{
+    params.set("offset",String(page*25));
+    for(const field of ["username","key_name"])if(l.query[field])params.set(field,l.query[field]);
+  }
   l.host.textContent="正在查询…";
   try{
     const result=await api("audit-records/"+path+"?"+params);
@@ -76,7 +82,7 @@ async function pageRecords(page){
     if(!result.rows.length){
       const message=result.more?"本批提交中没有匹配正文，可继续向前查找。":
         l.query.q.trim()?(page && l.query.scope==="body"?"后续提交中没有匹配的正文":"没有匹配的记录"):
-        l.raw?"当天没有原始提交":"当前授权范围内暂无已归属的去重提问，请核对平台采集范围和人员绑定。";
+        l.raw?"当天没有原始提交":"当前范围内没有匹配的去重提问。";
       content=empty(result.empty_reason||message);
     }else if(l.raw){
       const rows=result.rows.map((r,i)=>{
