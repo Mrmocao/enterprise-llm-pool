@@ -198,6 +198,9 @@ def refresh_dimensions(pg, pid, token):
         heartbeat(conn,pid,token)
         upsert(conn,accounts,acc)
         upsert(conn,source_keys,keys)
+        from .identity import auto_match_bindings
+        if {"employees", "identity_bindings"}.issubset(sa.inspect(conn).get_table_names()):
+            auto_match_bindings(conn)
 
 _SECRET_LABEL = re.compile(
     r"(?:\b(?:bearer|basic)\s+\S+|(?:sk|rk|pk|ghp|glpat|xox[bpars])[-_][a-z0-9_\-]{8,}"

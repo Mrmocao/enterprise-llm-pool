@@ -18,6 +18,45 @@ bindings = Table("identity_bindings", metadata, Column("platform_id", String(64)
                  Column("kind", String(12), primary_key=True), Column("source_id", BigInteger, primary_key=True),
                  Column("emp_no", String(60), nullable=False, index=True))
 
+def auto_match_bindings(conn, apply=True):
+    """Bind source identities whose label contains exactly one employee number.
+
+    Existing bindings are treated as manual decisions and are preserved. A
+    source label is auto-bound only when it contains exactly one employee ID.
+    IDs shorter than three characters are ignored to avoid matching ordinary
+    name characters or numeric fragments in anonymized labels.
+    """
+    members = [dict(row) for row in conn.execute(select(employees).order_by(employees.c.emp_no)).mappings()]
+    members = [row for row in members if len(row["emp_no"].strip()) >= 3]
+    owners = {(row.platform_id, row.kind, row.source_id): row.emp_no
+              for row in conn.execute(select(bindings)).mappings()}
+    # Account labels are intentionally anonymized to ``账号 #id`` during source
+    # ingestion. API Key names retain the operator-provided label and are the
+    # reliable source for an employee-number containment match.
+    identities = [("key", dict(row)) for row in conn.execute(select(source_keys)).mappings()]
+    changes, ambiguous, unmatched = [], [], []
+    for kind, source in identities:
+        name = str(source.get("name") or "")
+        hits = [member for member in members if member["emp_no"].casefold() in name.casefold()]
+        key = (source["platform_id"], kind, source["source_id"])
+        if len(hits) > 1:
+            ambiguous.append({"platform_id": source["platform_id"], "kind": kind,
+                              "source_id": str(source["source_id"]), "name": name,
+                              "emp_nos": [member["emp_no"] for member in hits]})
+        elif not hits:
+            unmatched.append({"platform_id": source["platform_id"], "kind": kind,
+                              "source_id": str(source["source_id"]), "name": name})
+        elif owners.get(key) != hits[0]["emp_no"] and key not in owners:
+            changes.append({"platform_id": source["platform_id"], "kind": kind,
+                            "source_id": source["source_id"], "name": name,
+                            "emp_no": hits[0]["emp_no"]})
+    if apply:
+        for change in changes:
+            conn.execute(bindings.insert().values(platform_id=change["platform_id"],
+                         kind=change["kind"], source_id=change["source_id"], emp_no=change["emp_no"]))
+    return {"changes": changes, "ambiguous": ambiguous, "unmatched": unmatched,
+            "applied": apply, "applied_count": len(changes) if apply else 0}
+
 def ownership(facts):
     """Explicit Key binding takes precedence over the owning platform account."""
     a, k = bindings.alias("account_owner"), bindings.alias("key_owner")
@@ -78,6 +117,11 @@ def bind(data: Binding):
         if data.emp_no:
             c.execute(bindings.insert().values(**data.model_dump()))
     return {"ok": True}
+
+@router.post("/bindings/auto-match")
+def auto_match(apply: bool = True):
+    with engine.begin() as c:
+        return auto_match_bindings(c, apply=apply)
 
 @router.get("/roster")
 def roster():

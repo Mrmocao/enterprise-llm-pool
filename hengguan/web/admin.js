@@ -73,7 +73,7 @@ function roster(){
         esc(source.source_id_text),esc(source.name),esc(owner||"未直接绑定"),esc(person?.name),esc(person?.studio),actions];
     });
     return top+panel("身份绑定",table(["平台","类型","来源 ID","来源名称","员工工号","姓名","工作室","操作"],rows),
-      '<div class="btns">'+button("新增绑定","binding","","btn primary")+'<a class="btn" href="/api/bindings.csv">导出全部来源身份</a>'+button("导入绑定 CSV","bindingImport")+'</div>',"tablepanel");
+      '<div class="btns">'+button("新增绑定","binding","","btn primary")+button("按工号自动匹配","bindingAutoMatch")+'<a class="btn" href="/api/bindings.csv">导出全部来源身份</a>'+button("导入绑定 CSV","bindingImport")+'</div>',"tablepanel");
   }
   const rows=d.employees.map(e=>[esc(e.name),esc(e.emp_no),esc(e.studio||"待分配"),button("编辑","employeeEdit",e.emp_no,"link")+button("删除","employeeDelete",e.emp_no,"link")]);
   return top+panel("工作室名册",table(["姓名","工号","工作室","操作"],rows),
@@ -148,6 +148,11 @@ async function adminAction(action,v){
       if(!window.confirm("解除 "+source.name+" 的员工绑定？"))return;
       await api("bindings","POST",{platform_id:source.platform_id,kind:source.kind,source_id:source.source_id_text,emp_no:""});
       await loadPage();notice("身份绑定已解除");return;
+    }
+    case "bindingAutoMatch":{
+      if(!window.confirm("按来源账号和 API Key 名称中包含的工号自动建立唯一绑定？已有手工绑定不会覆盖。"))return;
+      const result=await api("bindings/auto-match","POST",{apply:true});
+      await loadPage();notice("自动绑定 "+result.applied_count+" 条，歧义 "+result.ambiguous.length+" 条，未匹配 "+result.unmatched.length+" 条");return;
     }
     case "bindingImport":state.bindingCsv=null;drawer("批量导入身份绑定",bindingImportForm());return;
     case "rosterUpload":state.importCsv=null;drawer("导入工作室名册",importForm());return;

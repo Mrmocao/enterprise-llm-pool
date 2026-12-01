@@ -114,3 +114,21 @@ def test_two_column_add_only_preview_and_retry(db):
         assert not c.scalar(sa.select(identity.employees.c.name).where(identity.employees.c.emp_no=="001"))
         assert identity.import_csv(c, content, True, True)["changes"] == preview["changes"]
         assert identity.import_csv(c, content, True, True)["skipped"] == 3
+
+def test_auto_match_bindings_by_unique_employee_number(db):
+    with db.begin() as c:
+        c.execute(source.source_keys.insert(), [
+            dict(platform_id="A", source_id=10, user_id=1, name="甲-E-001-ChatGpt"),
+            dict(platform_id="A", source_id=11, user_id=1, name="机器人"),
+            dict(platform_id="A", source_id=12, user_id=1, name="甲-E-001-E-002"),
+        ])
+        c.execute(identity.employees.insert(), dict(emp_no="E-001", name="甲员", studio="甲组"))
+        c.execute(identity.employees.insert(), dict(emp_no="E-002", name="乙员", studio="乙组"))
+        preview = identity.auto_match_bindings(c, apply=False)
+        assert [row["source_id"] for row in preview["changes"]] == [10]
+        assert len(preview["ambiguous"]) == 1
+        assert not c.scalar(sa.select(sa.func.count()).select_from(identity.bindings).where(identity.bindings.c.source_id == 10))
+        result = identity.auto_match_bindings(c, apply=True)
+        assert result["applied_count"] == 1
+        assert c.scalar(sa.select(identity.bindings.c.emp_no).where(identity.bindings.c.source_id == 10)) == "E-001"
+        assert identity.auto_match_bindings(c, apply=True)["applied_count"] == 0
