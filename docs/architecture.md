@@ -32,7 +32,7 @@ flowchart LR
 | 环节 | 处理方式 | 实现 |
 | --- | --- | --- |
 | 网关请求审计 | Go 协调器接入原有内容审核与独立提示词审计。提示词引擎支持关闭、异步入队及同步判定。PostgreSQL 保存任务和事件，Redis 保存短期载荷。 | [协调器](../sub2api-main/backend/internal/securityaudit/coordinator.go) · [模块装配](../sub2api-main/backend/internal/securityaudit/prompt_module.go) |
-| 中控台提问提取 | 普通审计流读取角色消息或脱敏预览。独立的 SQL 提取流要求已绑定的账号或 Key、已登记的用户名与 Key 名称组合，以及可识别的正文分隔符。筛选在源库完成，入选首段在应用库加密保存。提取规则或所选范围变化后重新建立投影。 | [SQL 提取与范围签名](../hengguan/hg/prompt_extract.py) · [提问查询](../hengguan/hg/prompt_views.py) |
+| 中控台提问提取 | 普通审计流读取角色消息或脱敏预览。SQL 提取流 `sql_prompts` 按平台和事件 ID 分批扫描，在 PostgreSQL 中提取 `full_prompt` 第一个 `\n\nYou are Codex` 分隔符前的非空文本，并过滤系统前缀。默认处理用户名和 Key 名称快照均非空的事件，显式配置组合后按组合筛选。每批在同一应用库事务中替换范围内的首段、重算受影响的去重结果并推进增量游标。正文加密保存，员工归属在查询时关联。 | [SQL 提取与范围签名](../hengguan/hg/prompt_extract.py) · [提问查询](../hengguan/hg/prompt_views.py) |
 | 员工日、周、月总结 | 有提问时按证据分组生成，有用量而无提问时采用模型调用统计，两者皆为空时记录无证据。生成器对证据脱敏，按字符预算分批调用配置的模型并验证引用。归档保存输入依据、模型和结果，相同输入指纹可复用已有结果。管理员可开启完整周、月的自动归档。 | [周期任务与归档](../hengguan/hg/period_audit.py) · [生成与引用检查](../hengguan/hg/summary_engine.py) |
 | Moderations 模拟器 | `GET /connection-info` 提供接入信息，`POST /v1/moderations` 校验 Bearer、Content-Type 和输入结构。合法样例的固定结果为 `flagged=false`。它用于联调，实际内容判定由启用的审核引擎负责。 | [内置端点](../hengguan/hg/moderation.py) · [独立服务](../sub2-audit-simulator/app.py) |
 
@@ -49,7 +49,7 @@ flowchart LR
 | 可以登录，报表数据停在旧日期 | worker 进程、平台启用状态、`hg_progress` 的状态与水位、只读连接测试 | 恢复 worker 或来源连接，观察水位推进，再对账最近完整日 |
 | 历史某天缺失或源端迟到数据未计入 | 平台按日对账结果及源端保留期 | 在平台管理中重放对应日期；首次全量接入或回补中断可重跑同一条 `hg.backfill` 命令 |
 | 平台合计有用量，员工明细少于合计 | 待归属用量、账号绑定及优先级更高的 Key 绑定 | 补齐或纠正身份绑定，重查同一月份和权限范围 |
-| 提问为空或总结失败 | 审计表字段、绑定与所选组合、归档状态、模型连接测试 | 核对后追补提问或重试生成；无提问的用量摘要仅能说明调用情况 |
+| 提问为空或总结失败 | 平台的 `sql_prompts` 游标、源事件的身份快照与正文格式、显式组合及查看者的工作室范围 | 核对后追补提问或重试生成；无提问的用量摘要仅能说明调用情况 |
 | 应用库需整体恢复 | 一致性备份及配套 Fernet 密钥 | 停止 Web 与 worker，把备份还原到新专库，配置原密钥，启动后按平台抽取完整日对账 |
 
 部署参数、账号管理和回补命令见[中控台操作手册](../hengguan/README.md)。v4 原型的预期行为及冻结数据见[原型验收依据](agent-doc-analysis.md)。
