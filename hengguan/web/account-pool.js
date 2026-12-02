@@ -18,7 +18,7 @@ function poolQuota(a){
   return rates.join("<br>")||"—";
 }
 function poolAccounts(){
-  return state.data.sources.flatMap(s=>s.accounts.map(a=>({...a,source:s.name,sourceId:s.id})));
+  return state.data.unique_accounts||state.data.sources.flatMap(s=>s.accounts.map(a=>({...a,source:s.name,sourceId:s.id})));
 }
 function poolFilter(name,label,values){
   return select(name,label,[["","全部"+label],...Array.from(new Set(values)).sort().map(v=>[v,v])],"");
@@ -36,7 +36,7 @@ function updatePoolRows(){
   if(!host)return;
   const read=name=>document.querySelector('[name="'+name+'"]').value;
   const pid=read("poolSource"), provider=read("poolProvider"), plan=read("poolPlan"), term=read("poolSearch").trim().toLowerCase();
-  const rows=poolAccounts().filter(a=>(!pid||a.sourceId===pid)&&(!provider||a.platform===provider)
+  const rows=poolAccounts().filter(a=>(!pid||(a.sourceIds||[a.sourceId]).includes(pid))&&(!provider||a.platform===provider)
     &&(!plan||(a.plan||"未标注")===plan)&&[a.name,a.id,...a.groups].some(v=>String(v).toLowerCase().includes(term)));
   host.innerHTML=poolReport(rows,state.data.sources.filter(s=>!pid||s.id===pid));
 }
@@ -53,7 +53,7 @@ function poolReport(rows,sources){
   const totals='<section class="panel month-summary">'+figures.map(([label,n])=>'<div><small>'+label+'</small><b>'+(complete?fmt(n):"—")+'</b></div>').join("")+'</section>';
   const tiers=Array.from(counts).sort((a,b)=>b[1]-a[1]).map(([label,n])=>'<span>'+esc(label)+' <b>'+fmt(n)+'</b></span>').join("");
   const body=table(["名称 / ID","平台 / 类型","档位","额度快照","并发上限","状态 / 调度","分组"],rows.map((a,i)=>[
-    button(a.name,"poolDetail",i,"link")+'<small class="sub"> #'+esc(a.id)+'</small>',
+    button(a.name,"poolDetail",i,"link")+'<small class="sub"> #'+esc((a.accountIds||[a.id]).join(", #"))+(a.duplicateCount>1?' · '+fmt(a.duplicateCount)+' 个来源实例':'')+'</small>',
     esc(a.platform)+" / "+esc(poolKinds[a.type]||a.type),esc(a.plan||"未标注"),poolQuota(a),
     fmt(a.concurrency),esc(poolStatuses[a.status]||a.status)+" / "+(a.schedulable?"开":"关"),esc(a.groups.join("、")||"—")]));
   return totals+(tiers?'<div class="pool-tiers"><strong>档位分布</strong>'+tiers+'</div>':"")
@@ -61,7 +61,8 @@ function poolReport(rows,sources){
 }
 function showPoolAccount(i){
   const a=poolVisible[i];if(!a)return;
-  const facts=[["来源 / 账号 ID",esc(a.source)+" / #"+esc(a.id)],["订阅档位",esc(a.plan||"未标注")],
+  const instances=(a.instances||[]).map(item=>esc(item.source)+" / #"+esc(item.account_id)).join("<br>");
+  const facts=[["来源 / 账号 ID",instances||esc(a.source)+" / #"+esc(a.id)],["订阅档位",esc(a.plan||"未标注")],
     ["订阅到期",esc(poolTime(a.subscription_end))],["账号到期",esc(poolTime(a.expires_at))],["并发上限",fmt(a.concurrency)],
     ["分组",esc(a.groups.join("、")||"—")]];
   for(const [key,label] of Object.entries(poolMoneyLabels))if(a.limits[key])facts.push([label+" USD",usd(a.limits[key])]);

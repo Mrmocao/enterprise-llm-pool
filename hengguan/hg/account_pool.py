@@ -94,6 +94,60 @@ def project(row):
     return data
 
 
+def dedupe_accounts(sources):
+    """Collapse the same named upstream account across source snapshots.
+
+    Account IDs are local to each source database, so a cross-source account
+    cannot be identified by its numeric ID alone. Provider, account type and a
+    normalized account name form the stable report key. Every source instance
+    remains attached to the merged row for traceability.
+    """
+    merged = {}
+    for source_row in sources:
+        source_name = source_row["name"]
+        source_id = source_row["id"]
+        for account in source_row.get("accounts") or []:
+            name = " ".join(str(account.get("name") or "").split())
+            if name:
+                key = (str(account.get("platform") or "").casefold(),
+                       str(account.get("type") or "").casefold(), name.casefold())
+            else:
+                key = ("anonymous", source_id, str(account.get("id")))
+            item = merged.get(key)
+            instance = dict(source=source_name, source_id=source_id,
+                            account_id=str(account.get("id")),
+                            status=account.get("status"),
+                            schedulable=bool(account.get("schedulable")))
+            if item is None:
+                item = dict(account, source=source_name, sourceId=source_id,
+                            sourceNames=[source_name], sourceIds=[source_id],
+                            accountIds=[str(account.get("id"))],
+                            instances=[instance], duplicateCount=1)
+                merged[key] = item
+                continue
+            item["duplicateCount"] += 1
+            if source_name not in item["sourceNames"]:
+                item["sourceNames"].append(source_name)
+            if source_id not in item["sourceIds"]:
+                item["sourceIds"].append(source_id)
+            if str(account.get("id")) not in item["accountIds"]:
+                item["accountIds"].append(str(account.get("id")))
+            item["instances"].append(instance)
+            item["schedulable"] = bool(item.get("schedulable") or account.get("schedulable"))
+            if item.get("status") != "active" and account.get("status") == "active":
+                item["status"] = "active"
+            if not item.get("plan") and account.get("plan"):
+                item["plan"] = account["plan"]
+            if not item.get("windows") and account.get("windows"):
+                item["windows"] = account["windows"]
+            if not item.get("limits") and account.get("limits"):
+                item["limits"] = account["limits"]
+            for group in account.get("groups") or []:
+                if group not in item["groups"]:
+                    item["groups"].append(group)
+    return list(merged.values())
+
+
 def refresh(pid):
     attempt = source.now()
     try:
@@ -116,6 +170,7 @@ def report(user=Depends(admin)):
     stmt = sa.select(p.c.id,p.c.name,p.c.enabled,s.c.updated_at,s.c.error,s.c.payload).select_from(
         p.outerjoin(s,p.c.id==s.c.platform_id)).order_by(p.c.id)
     with engine.connect() as c:
-        return {"sources":[dict(id=r.id,name=r.name,enabled=r.enabled,error=r.error,
+        sources = [dict(id=r.id,name=r.name,enabled=r.enabled,error=r.error,
             updated_at=r.updated_at.replace(tzinfo=timezone.utc).isoformat() if r.updated_at else None,
-            accounts=json.loads(r.payload) if r.payload else []) for r in c.execute(stmt)]}
+            accounts=json.loads(r.payload) if r.payload else []) for r in c.execute(stmt)]
+        return {"sources":sources,"unique_accounts":dedupe_accounts(sources)}
