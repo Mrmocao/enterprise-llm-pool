@@ -70,17 +70,18 @@ function auditEmployeeRow(row){
   const summary=row.summary_text||"";
   const label=row.summary_basis==="questions"?"工作内容":archiveBasis[row.summary_basis]||"总结";
   const range=evidenceDates(row);
-  const eligible=row.questions||row.requests;
-  const actionHint=row.questions?"归纳本期提取的去重提问":"汇总本期模型用量";
+  const eligible=row.questions>0;
+  const actionHint="归纳本期去重后的用户提问";
   const titles=row.summary_basis==="usage"?"模型用量":(row.summary_titles?.length?row.summary_titles:summary.split("\n").filter(Boolean).map(topicHeading)).join(" · ");
+  const hint=busy?"模型正在归纳本期提问…":(row.summary_message||(eligible?"尚未生成总结":"本周期暂无去重提问"));
   const summaryCell=summary
     ? '<div class="audit-summary-preview" tabindex="0"><span class="audit-summary-line"><b>'+label+' · </b>'+esc(titles)+'</span><div class="audit-summary-full" role="tooltip">'+esc(label)+'\n'+esc(summary)+(range?'\n'+esc(range):'')+'</div></div>'
-    : '<span class="sub">'+(eligible?'尚未生成总结':'本周期暂无可总结的记录')+'</span>';
+    : '<span class="sub" role="status">'+esc(hint)+'</span>';
   const action=isAdmin()&&eligible
     ? '<button type="button" class="btn audit-generate" title="'+esc(actionHint)+'" data-action="listGenerate" data-value="'+esc(row.emp_no)+'" '+(busy?'disabled aria-busy="true"':'')+'>'+ (busy?'正在归纳…':'归纳总结 · LLM')+'</button>'
     : "";
   return '<div class="audit-employee-row"><div class="audit-employee">'+button(row.name||row.emp_no,"activityDetail",row.emp_no,"titlebtn")+
-    '<small>'+esc(row.emp_no)+' · '+esc(row.studio||"待分配")+'</small></div><div class="audit-row-info"><small>'+fmt(row.requests)+' 次调用 · '+fmt(row.questions)+' 条去重提问'+(summary&&range?' · '+esc(range):'')+'</small>'+summaryCell+'</div>'+action+'</div>';
+    '<small>'+esc(row.emp_no)+' · '+esc(row.studio||"待分配")+'</small></div><div class="audit-row-info"><small>'+fmt(row.requests)+' 次调用 · '+fmt(row.questions)+' 条去重提问'+(summary&&range?' · '+esc(range):'')+'</small>'+summaryCell+(summary&&row.summary_message&&!busy?'<small role="status">'+esc(row.summary_message)+'</small>':'')+'</div>'+action+'</div>';
 }
 function activityRows(rows){
   const term=auditSearch.trim().toLowerCase();
@@ -97,20 +98,27 @@ async function generateActivityForList(owner){
   const repaint=()=>{if(current()&&$("#audit-people"))$("#audit-people").innerHTML=activityRows(state.data.rows);};
   repaint();
   try{
-    const params=new URLSearchParams({period,start_day:first});
+    const params=new URLSearchParams({period,start_day:first,questions_only:true});
     const result=await api("activity/"+encodeURIComponent(owner)+"/generate?"+params,"POST",{});
     if(current()){
       const row=state.data.rows.find(item=>item.emp_no===owner);
       if(row&&result.state==="generated"){
+        row.summary_message="";
         row.summary_basis=result.basis;
         row.summary_titles=result.topics.map(t=>t.title||topicHeading(t.theme));
         row.summary_text=result.topics.map(topic=>topic.theme).join("\n");
         row.evidence_first=result.evidence_first;
         row.evidence_last=result.evidence_last;
         notice((archiveBasis[result.basis]||"总结")+"已保存");
-      }else if(result.state==="no_evidence")notice("本周期没有可用的总结依据");
+      }else if(row&&result.state==="no_evidence")row.summary_message="本期记录中未提取到可总结的用户提问";
     }
     return result;
+  }catch(err){
+    if(current()){
+      const row=state.data.rows.find(item=>item.emp_no===owner);
+      if(row)row.summary_message=err.message;
+    }
+    throw err;
   }finally{
     generatingSummaries.delete(key);
     repaint();

@@ -189,6 +189,20 @@ def test_archive_chunk_size_order_page_and_legacy_format(state):
     legacy=client.get("/api/activity/history/old?refs_offset=1&refs_limit=1").json()
     assert legacy["refs"]==[records[1]] and legacy["refs_total"]==2
 
+def test_summary_filters_automation_and_preserves_user_origins():
+    texts = ['<paseo-system version="1" kind="agent-message">任务消息</paseo-system>',
+             '核查任务\n\n<paseo-message kind="agent-message" source-agent-id="abc"/>',
+             '<environment_context>日期</environment_context>\n如何测试？', '如何测试？']
+    groups = [dict(text=text,count=1,platform="A",event_id=i,username="user",api_key_name="key",
+                   user_id=1,first="2026-11-30",last="2026-11-30",origins=[["A",i]],digest=str(i))
+              for i,text in enumerate(texts)]
+    assert periods.evidence(groups[:2],[]) == ("none",[])
+    basis, items = periods.evidence(groups,[])
+    assert basis == "sql_prompts"
+    assert [(r["text"],r["count"],r["origins"]) for r in items] == [("如何测试？",2,[["A",2],["A",3]])]
+    assert groups[2]["origins"] == [["A",2]]
+
+
 def test_selected_period_list_reuses_manual_summary_and_revalidates_ownership(state,monkeypatch):
     db,_,client,app=state
     calls=[]

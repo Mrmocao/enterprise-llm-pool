@@ -2,6 +2,7 @@
 from datetime import date, datetime, timedelta
 import hashlib
 import json
+import re
 from typing import Literal
 from uuid import uuid4
 
@@ -325,10 +326,41 @@ def usage_by_model(c,user,owner,low,high):
     return [dict(model=m,requests=int(n),tokens=int(t),cost=str(cost)) for m,n,t,cost in c.execute(q)]
 
 
+_system_block = re.compile(r"^\s*<(paseo-system|environment_context)(?:\s+[^>]*)?>.*?(?:</\1>|\Z)\s*", re.S)
+_agent_stamp = re.compile(r'(?:^|\n)\s*<paseo-message\s+[^>]*\bkind="(?:agent-message|agent-lifecycle)"[^>]*?/?>\s*$', re.S)
+_agent_completion = re.compile(r"^Agent [\da-fA-F-]{36}\b[^\n]* finished\.\s*Server:")
+
+
+def question_body(text):
+    # Paseo appends the source-agent stamp to the message it generated.
+    # A system envelope may be followed by an actual user question.
+    body = text
+    while match := _system_block.match(body):
+        body = body[match.end():]
+    if body.strip() == "</image>" or _agent_stamp.search(body) or _agent_completion.match(body):
+        return ""
+    return body
+
+
 def evidence(groups,models):
     if groups:
-        return "sql_prompts",[{k:g[k] for k in ("text","count","platform","event_id","username",
-            "api_key_name","user_id","first","last","origins","digest")} for g in groups]
+        unique = {}
+        for group in groups:
+            text = question_body(group["text"])
+            if not text:
+                continue
+            key = (group["platform"], group["user_id"], group["username"], group["api_key_name"], text)
+            if key in unique:
+                item = unique[key]
+                item["count"] += group["count"]
+                item["origins"].extend(group["origins"])
+                item["first"] = min(item["first"], group["first"])
+                item["last"] = max(item["last"], group["last"])
+            else:
+                item = {k:group[k] for k in ("count","platform","event_id","username",
+                        "api_key_name","user_id","first","last","digest")}
+                unique[key] = dict(item, text=text, origins=list(group["origins"]))
+        return ("sql_prompts",list(unique.values())) if unique else ("none",[])
     if not models:
         return "none", []
     return "usage",[dict(text=f"模型 {r['model']}，调用 {r['requests']} 次，Token {r['tokens']}，费用 {r['cost']} USD。",
@@ -464,13 +496,15 @@ def calls(owner:str,period:Period="week",page:int=Query(0,ge=0),start_day:date|N
 
 
 @router.post("/{owner}/generate")
-def generate(owner:str,period:Period="week",start_day:date|None=None,user=Depends(admin)):
-    return generate_for_period(owner,period,start_day,user)
+def generate(owner:str,period:Period="week",start_day:date|None=None,questions_only:bool=False,user=Depends(admin)):
+    return generate_for_period(owner,period,start_day,user,questions_only=questions_only)
 
 
-def generate_for_period(owner,period,start_day,user,job_claim=None):
+def generate_for_period(owner,period,start_day,user,job_claim=None,*,questions_only=False):
     with engine.begin() as c:
         data=report_data(c,user,owner,period,start_day,ready_only=True)
+        if questions_only and data["basis"] != "sql_prompts":
+            return dict(state="no_evidence",topics=[],basis="none")
         dates=fragment_range(data["items"]) if data["basis"] in ("fragments","sql_prompts") else dict(evidence_first=None,evidence_last=None)
         key=data["key"]
         lease=uuid4().hex
@@ -531,8 +565,14 @@ def generate_for_period(owner,period,start_day,user,job_claim=None):
             topic.update(fragment_range(cited))
         if data["basis"]=="fragments":
             topics=[dict(topic,theme="片段主题线索："+topic["theme"]) for topic in topics]
-    except (httpx.HTTPError,ValueError) as exc:
-        error=str(exc)[:150] if isinstance(exc,ValueError) else "模型服务连接失败或响应异常"
+    except httpx.TimeoutException:
+        error=f"模型服务请求超时（单次等待 {data['config']['timeout']} 秒）"
+    except httpx.HTTPStatusError as exc:
+        error=f"模型服务返回 HTTP {exc.response.status_code}"
+    except httpx.RequestError as exc:
+        error=f"无法完成模型请求（{type(exc).__name__}）"
+    except ValueError as exc:
+        error=str(exc)[:150]
     with engine.begin() as c:
         final=c.execute(summaries.update().where(summaries.c.id==key,summaries.c.lease==lease).values(
             state="failed" if error else "generated",updated=ops.now_utc(),lease=None,error=error,topics=topics))
