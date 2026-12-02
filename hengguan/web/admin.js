@@ -219,6 +219,18 @@ async function submitForm(form){
       if(!data.emp_no)throw new Error("请选择归属员工");
       const i=state.identities[Number(data.sourceIndex)];
       await api("bindings","POST",{platform_id:i.platform_id,source_id:i.source_id_text,kind:i.kind,emp_no:data.emp_no});break;}
+    case "quickBinding":{
+      if(!data.emp_no)throw new Error("请选择归属员工");
+      const i=quickBindingContext?.identities?.[Number(data.sourceIndex)];
+      if(!i)throw new Error("来源身份已变化，请关闭窗口后重试");
+      await api("bindings","POST",{platform_id:i.platform_id,source_id:i.source_id_text,kind:i.kind,emp_no:data.emp_no});
+      break;}
+    case "quickEmployeeBinding":{
+      const i=quickBindingContext?.identities?.[Number(data.sourceIndex)];
+      if(!i)throw new Error("来源身份已变化，请关闭窗口后重试");
+      await api("employees?mode=create","POST",{emp_no:data.emp_no,name:data.name,studio:data.studio});
+      await api("bindings","POST",{platform_id:i.platform_id,source_id:i.source_id_text,kind:i.kind,emp_no:data.emp_no});
+      break;}
     case "simulator":{
       const out=await api("simulator?guard=true","POST",{model:data.model,messages:[{role:"user",content:data.message}],temperature:0,max_tokens:64,seed:42});
       $("#sim-result").innerHTML='<p><span class="tag">HTTP '+esc(out.status)+'</span> · '+fmt(out.elapsed_ms)+' ms</p><pre>'+esc(JSON.stringify(out.body,null,2))+'</pre>';return;}

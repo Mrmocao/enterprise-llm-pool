@@ -100,6 +100,54 @@ function employeeGroups(){
   });
   return [...owners.values()];
 }
+let quickBindingContext=null;
+function unassignedGroups(){
+  return employeeGroups().filter(group=>!group.emp_no);
+}
+function quickIdentityKey(identity){
+  return JSON.stringify([identity.platform_id,identity.kind,identity.source_id]);
+}
+function quickBindingIdentities(group,roster){
+  const bound=new Set((roster.bindings||[]).map(binding=>JSON.stringify([binding.platform_id,binding.kind,binding.source_id])));
+  const identities=new Map();
+  for(const account of group.accounts.values()) for(const row of account.keys){
+    const kind=row.key_id==null?"account":"key";
+    const sourceId=kind==="account"?row.user_id:row.key_id;
+    if(sourceId==null)continue;
+    const identity={platform_id:row.platform_id,kind,source_id:Number(sourceId),source_id_text:String(sourceId),
+      name:kind==="account"?account.label:(row.key_name||("Key #"+row.key_id))};
+    if(!bound.has(quickIdentityKey(identity)))identities.set(quickIdentityKey(identity),identity);
+  }
+  return [...identities.values()];
+}
+function quickBindingForm(mode){
+  const ctx=quickBindingContext;
+  if(!ctx?.identities?.length)return empty("该条目已完成绑定，请刷新页面。");
+  const identities=ctx.identities.map((identity,index)=>[index,
+    (ctx.roster.platform_names[identity.platform_id]||identity.platform_id)+" · "+
+    (identity.kind==="account"?"平台账号":"API Key")+" "+identity.source_id_text+" · "+identity.name]);
+  const source=field("待绑定来源",select("sourceIndex","待绑定来源",identities,0));
+  if(mode==="new")return '<form data-form="quickEmployeeBinding" class="formgrid">'+source+
+    field("工号",input("emp_no","","text","required maxlength=60"))+field("姓名",input("name","","text","required maxlength=120"))+
+    field("工作室",input("studio","","text","required maxlength=100"))+"<p class=\"hint\">保存后会新增员工，并将所选来源身份绑定到该员工。</p>"+
+    '<p class="error form-error" role="alert"></p><button class="btn primary">录入并绑定</button></form>';
+  return '<form data-form="quickBinding" class="formgrid">'+source+
+    field("归属员工",select("emp_no","归属员工",[["","请选择员工"],...(ctx.roster.employees||[]).map(e=>[e.emp_no,e.emp_no+" · "+e.name+" · "+(e.studio||"待分配")])]))+
+    '<p class="hint">绑定后该来源的历史和后续用量会归入所选员工。Key 绑定优先于平台账号绑定。</p>'+
+    '<p class="error form-error" role="alert"></p><button class="btn primary">保存绑定</button></form>';
+}
+async function openQuickBinding(groupId,mode="existing"){
+  const group=unassignedGroups().find(item=>item.id===groupId);
+  if(!group){notice("未找到未识别条目，请刷新页面");return;}
+  const roster=await api("roster");
+  quickBindingContext={group,roster,identities:quickBindingIdentities(group,roster)};
+  drawer(mode==="new"?"录入并绑定工作室":"绑定未识别身份",quickBindingForm(mode));
+}
+function unassignedPicker(){
+  const groups=unassignedGroups();
+  if(!groups.length)return empty("当前周期没有未识别的账号或 API Key。");
+  return '<div class="stack">'+groups.map(group=>'<article class="rowitem"><div class="pair"><div><strong>'+esc(group.name||"未识别账号")+'</strong><p class="sub">'+fmt(group.requests)+' 次调用 · '+tokenAmount(group.tokens)+' Token</p></div>'+usd(group.cost)+'</div><div class="btns block-note">'+button("绑定员工","unassignedBind",group.id)+button("录入工作室","unassignedNew",group.id,"link")+'</div></article>').join("")+'</div>';
+}
 function treeHtml(){
   const rows=[],q=state.search.toLowerCase().trim();
   const match=x=>String(x??"").toLowerCase().includes(q);
@@ -110,7 +158,8 @@ function treeHtml(){
     if(!accounts.length)continue;
     const firstKey=accounts[0].keys[0];
     const open=state.opened.has("e"+e.id)||!!q;
-    rows.push([button((open?"▾ ":"▸ ")+e.name,"toggleNode","e"+e.id,"branch")+'<small class="sub">'+esc(e.emp_no)+'</small>'+trendIcon(firstKey.index,"employee",e.name),esc(e.emp_no?e.studio||"待分配":"待识别"),fmt(e.requests),tokenAmount(e.tokens),usd(e.cost)]);
+    const unassignedAction=e.emp_no?"":button("绑定工作室","unassignedBind",e.id,"link");
+    rows.push([button((open?"▾ ":"▸ ")+e.name,"toggleNode","e"+e.id,"branch")+'<small class="sub">'+esc(e.emp_no)+'</small>'+trendIcon(firstKey.index,"employee",e.name)+unassignedAction,esc(e.emp_no?e.studio||"待分配":"待识别"),fmt(e.requests),tokenAmount(e.tokens),usd(e.cost)]);
     if(!open)continue;
     for(const a of accounts){
       const expanded=state.opened.has("a"+a.id)||!!q;
@@ -121,10 +170,14 @@ function treeHtml(){
   return table(["员工 / 平台账号 / Key","工作室 / 分组","请求数","Token","金额 USD"],rows);
 }
 function users(){
-  return heading("点击名称旁的「查看折线图」，可按天或小时核对消耗。",filters())+monitorPanel()+panel("员工与调用身份",'<div class="tools">'+input("search",state.search,"search",'aria-label="搜索员工或 Key" placeholder="搜索姓名、工号或 Key"')+select("sort","排序指标",[["cost","按费用排序"],["requests","按请求排序"],["tokens","按 Token 排序"]],state.sort)+'</div><div id="tree">'+treeHtml()+'</div>',"", "tablepanel");
+  const actions=isAdmin()?button("处理未识别","unassignedPicker","","btn"):"";
+  return heading("点击名称旁的「查看折线图」，可按天或小时核对消耗。",filters()+actions)+monitorPanel()+panel("员工与调用身份",'<div class="tools">'+input("search",state.search,"search",'aria-label="搜索员工或 Key" placeholder="搜索姓名、工号或 Key"')+select("sort","排序指标",[["cost","按费用排序"],["requests","按请求排序"],["tokens","按 Token 排序"]],state.sort)+'</div><div id="tree">'+treeHtml()+'</div>',"", "tablepanel");
 }
 async function analyticsAction(action,value){
   switch(action){
+    case "unassignedPicker":drawer("处理未识别身份",unassignedPicker());return true;
+    case "unassignedBind":await openQuickBinding(value,"existing");return true;
+    case "unassignedNew":await openQuickBinding(value,"new");return true;
     case "measure":case "rank":state[action]=value;render();return true;
     case "day":{
       const seq=state.seq,row=state.data.trend[Number(value)];
