@@ -1,4 +1,7 @@
 """Current-period audit, deduplicated snapshots and evidence-bound LLM summaries."""
+from collections import OrderedDict
+from threading import Lock
+from time import monotonic
 from datetime import date, datetime, timedelta
 import hashlib
 import json
@@ -269,35 +272,63 @@ def member(conn, user, owner):
     return dict(found)
 
 
+_count_cache = OrderedDict()
+_count_lock = Lock()
+
+
+def activity_counts(c, first, today, low, high, user, cache_key):
+    if cache_key:
+        with _count_lock:
+            entry = _count_cache.get(cache_key)
+            if entry and monotonic() < entry[0]:
+                return entry[1]
+    counts = {}
+    for usage_row in overview_rows(c,first,today,user,"",""):
+        counts.setdefault(usage_row.emp_no,[0,0,0])[0]+=int(usage_row.requests)
+    joined,owner,where=prompt_views.selected(user,low=low,high=high)
+    p=sql_prompts.c
+    # Preserve MySQL case and trailing spaces in exact source identity buckets.
+    def exact(col):
+        return sa.cast(col,sa.dialects.mysql.BINARY) if c.dialect.name=="mysql" else col
+    groups=sa.select(owner.label("owner"),sa.func.count().label("n")).select_from(joined).where(
+        *where).group_by(owner,p.platform_id,p.user_id,exact(p.username),exact(p.api_key_name),p.digest).subquery()
+    for emp,n,events_count in c.execute(sa.select(groups.c.owner,sa.func.count(),sa.func.sum(groups.c.n)).group_by(groups.c.owner)):
+        counts.setdefault(emp,[0,0,0])[1:]=[n,int(events_count)]
+    if cache_key:
+        with _count_lock:
+            _count_cache[cache_key] = (monotonic()+90, counts)
+            _count_cache.move_to_end(cache_key)
+            if len(_count_cache)>32:
+                _count_cache.popitem(last=False)
+    return counts
+
+
 @router.get("")
 def overview(period: Period="week", start_day: date | None=None, user=Depends(current_user),
              offset:int=Query(0,ge=0), limit:int|None=Query(None,ge=1,le=100), q:str=""):
     first, today, low, high = bounds(period, start_day=start_day)
     with engine.connect() as c:
         consistent_snapshot(c)
-        people=ops.scope(sa.select(employees),user)
-        if term:=q.strip().lower():
-            people=people.where(sa.or_(*(sa.func.lower(col).contains(term,autoescape=True)
-                for col in (employees.c.emp_no,employees.c.name,employees.c.studio))))
-        roster = {r.emp_no:dict(emp_no=r.emp_no,name=r.name,studio=r.studio,requests=0,
-            events=0,questions=0,snapshots=0,summary_text="",summary_titles=[],summary_basis="none",evidence_first=None,evidence_last=None) for r in c.execute(people)}
-        for usage_row in overview_rows(c,first,today,user,"",""):
-            if usage_row.emp_no in roster:
-                roster[usage_row.emp_no]["requests"]+=int(usage_row.requests)
-        joined,owner,where=prompt_views.selected(user,low=low,high=high)
-        p=sql_prompts.c
-        # Preserve MySQL case and trailing spaces in exact source identity buckets.
-        def exact(col):
-            return sa.cast(col,sa.dialects.mysql.BINARY) if c.dialect.name=="mysql" else col
-        groups=sa.select(owner.label("owner"),sa.func.count().label("n")).select_from(joined).where(
-            *where).group_by(owner,p.platform_id,p.user_id,exact(p.username),exact(p.api_key_name),p.digest).subquery()
-        for emp,n,events_count in c.execute(sa.select(groups.c.owner,sa.func.count(),sa.func.sum(groups.c.n)).group_by(groups.c.owner)):
-            if emp in roster:
-                roster[emp].update(questions=n,events=int(events_count))
+        people = c.execute(ops.scope(sa.select(employees).order_by(employees.c.emp_no),user)).mappings().all()
+        # Revalidate bindings and visible staff on every page, including a cache hit.
+        mapping = binding_fingerprint(c) if limit else None
+        key = (c.engine, first, today, user["role"], user.get("studio"), mapping,
+               tuple(r["emp_no"] for r in people)) if limit else None
+        counts = activity_counts(c,first,today,low,high,user,key)
+        roster = {}
+        term = q.strip().casefold()
+        for person in people:
+            if term and not any(term in person[k].casefold() for k in ("name","emp_no","studio")):
+                continue
+            emp = person["emp_no"]
+            requests,questions,events_count = counts.get(emp,(0,0,0))
+            roster[emp] = dict(emp_no=emp,name=person["name"],studio=person["studio"],requests=requests,
+                events=events_count,questions=questions,snapshots=0,summary_text="",summary_titles=[],
+                summary_basis="none",evidence_first=None,evidence_last=None)
         ranked=sorted(roster.values(),key=lambda r:(-r["questions"],-r["requests"],r["emp_no"]))
         page=ranked[offset:offset+limit if limit else None]
         reports=saved_reports(c,user,period,first,owners=[row["emp_no"] for row in page])
-        bindings_hash=binding_fingerprint(c) if any(r["basis"]=="usage" for r in reports) else None
+        bindings_hash=mapping or (binding_fingerprint(c) if any(r["basis"]=="usage" for r in reports) else None)
         for report in reports:
             employee=roster[report["owner"]]
             if report["basis"] != ("sql_prompts" if employee["questions"] else "usage"):

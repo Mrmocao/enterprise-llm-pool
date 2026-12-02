@@ -47,13 +47,18 @@ def state(tmp_path,monkeypatch):
     db.dispose()
 
 
-def test_activity_pages_and_global_search(state):
+def test_activity_pages_and_global_search(state,monkeypatch):
     db,_,client,app=state
     with db.begin() as c:
         c.execute(employees.insert(),[dict(emp_no=f"Z{i:02d}",name=f"员工{i}",studio="甲") for i in range(40)])
     path="/api/activity?period=week&start_day=2026-11-16"
     complete=client.get(path).json()["rows"]
-    pages=[client.get(path+f"&limit=20&offset={offset}").json() for offset in (0,20,40)]
+    with monkeypatch.context() as patch:
+        from unittest.mock import Mock
+        usage_reads=Mock(wraps=periods.overview_rows)
+        patch.setattr(periods,"overview_rows",usage_reads)
+        pages=[client.get(path+f"&limit=20&offset={offset}").json() for offset in (0,20,40)]
+    assert usage_reads.call_count==1
     assert [row for page in pages for row in page["rows"]]==complete
     assert [page["more"] for page in pages]==[True,True,False]
     assert client.get(path+"&limit=20&q=z39").json()["rows"]==complete[-1:]
