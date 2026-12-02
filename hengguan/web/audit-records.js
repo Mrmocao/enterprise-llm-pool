@@ -47,13 +47,13 @@ async function searchRecords(form){
   await pageRecords(0);
 }
 
-function questionCards(rows){
+function questionCards(rows,start){
   return '<ol class="question-stream" aria-label="去重提问，最近出现优先">'+rows.map((r,i)=>{
     const more=r.truncated??(Array.from(r.preview).length>=140);
     return '<li class="question-entry"><header><strong>'+esc(r.employee||r.emp_no)+'</strong>'
       +'<span>'+esc(r.emp_no)+'</span><time datetime="'+esc(r.last)+'">最近 '+esc(auditTime(r.last))+'</time></header>'
       +'<div class="question-bubble"><p>'+esc(r.preview)+(more?'…':'')+'</p>'
-      +(more?button("查看全文","recordDetail",i,"question-open"):"")+'</div>'
+      +(more?button("查看全文","recordDetail",start+i,"question-open"):"")+'</div>'
       +'<footer><b>出现 '+fmt(r.count)+' 次</b><span>首次 '+esc(auditTime(r.first))+'</span>'
       +[r.username,r.key].filter(Boolean).map((s)=>'<span>'+esc(s)+'</span>').join("")+'</footer></li>';
   }).join("")+'</ol>';
@@ -61,7 +61,7 @@ function questionCards(rows){
 
 async function pageRecords(page){
   const l=recordList, request=++l.request;
-  const params=new URLSearchParams({q:l.query.q||""});
+  const params=new URLSearchParams({q:l.query.q||"",limit:20});
   let path="questions";
   if(l.raw){
     path="raw/"+encodeURIComponent(l.query.platform);
@@ -69,34 +69,48 @@ async function pageRecords(page){
     params.set("scope",l.query.scope);
     if(l.cursors[page])params.set("before",l.cursors[page]);
   }else{
-    params.set("offset",String(page*25));
+    params.set("offset",String(page*20));
     for(const field of ["username","key_name"])if(l.query[field])params.set(field,l.query[field]);
   }
-  l.host.textContent="正在查询…";
+  if(!page){l.rows=[];l.host.textContent="正在查询…";}
   try{
     const result=await api("audit-records/"+path+"?"+params);
     if(!l.host.isConnected||request!==l.request)return;
-    l.page=page;l.rows=result.rows;
+    l.page=page;
+    const start=l.rows.length;
+    const seen=new Set(l.rows.map(row=>row.id));
+    const batch=result.rows.filter(row=>!seen.has(row.id));
+    l.rows.push(...batch);
     if(l.raw && result.more)l.cursors[page+1]=result.next_before??result.rows.at(-1).id;
     let content;
-    if(!result.rows.length){
+    if(!batch.length){
       const message=result.more?"本批提交中没有匹配正文，可继续向前查找。":
         l.query.q.trim()?(page && l.query.scope==="body"?"后续提交中没有匹配的正文":"没有匹配的记录"):
         l.raw?"当天没有原始提交":"当前范围内没有匹配的去重提问。";
-      content=empty(result.empty_reason||message);
+      content=l.rows.length?"":empty(result.empty_reason||message);
     }else if(l.raw){
-      const rows=result.rows.map((r,i)=>{
-        const preview='<button type="button" class="record-preview" data-action="recordDetail" data-value="'+i+'">'+esc(r.preview||"查看空正文")+'</button>';
+      const rows=batch.map((r,i)=>{
+        const preview='<button type="button" class="record-preview" data-action="recordDetail" data-value="'+(start+i)+'">'+esc(r.preview||"查看空正文")+'</button>';
         const who=[r.username,r.key].map(x=>esc(x||"—")).join("<br>");
         return [esc(r.id),esc(recordDate.format(new Date(r.at))),who,preview];
       });
       content=table(["事件 ID","提交时间","账号 / Key","原始提交 · 点击展开"],rows);
-    }else content=questionCards(result.rows);
-    const next=l.raw && l.query.scope==="body" && l.query.q.trim()?"继续查找":"下一页";
-    l.host.innerHTML=content+((page||result.more)?'<div class="record-pager">'+(page?button("上一页","recordPage",page-1):"")
-      +'<span>第 '+(page+1)+' 页</span>'+(result.more?button(next,"recordPage",page+1):"")+'</div>':"");
+    }else content=questionCards(batch,start);
+    if(!page||!start)l.host.innerHTML=content;
+    else{
+      l.host.querySelector(".audit-more")?.remove();
+      if(batch.length){
+        const fragment=document.createElement("template");
+        fragment.innerHTML=content;
+        const selector=l.raw?"tbody":"ol";
+        l.host.querySelector(selector).append(...fragment.content.querySelector(selector).children);
+      }
+    }
+    l.host.insertAdjacentHTML("beforeend",auditMore(result.more));
   }catch(err){
-    if(l.host.isConnected&&request===l.request)l.host.innerHTML='<p class="error">'+esc(err.message)+'</p>'+button("重试","recordPage",page);
+    if(!l.host.isConnected||request!==l.request)return;
+    if(page)throw err;
+    l.host.innerHTML='<p class="error">'+esc(err.message)+'</p>'+button("重试","recordPage",page);
   }
 }
 

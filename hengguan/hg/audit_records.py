@@ -40,11 +40,11 @@ def grouped_results(user, username="", key_name=""):
 
 @router.get("/questions")
 def questions(q: str = Query("", max_length=160), offset: int = Query(0, ge=0), user=Depends(current_user),
-              username: str = "", key_name: str = ""):
+              username: str = "", key_name: str = "", limit:int=Query(PAGE,ge=1,le=100)):
     stmt = grouped_results(user,username,key_name)
     term = q.strip().casefold()
     if not term:
-        stmt = stmt.offset(offset).limit(PAGE+1)
+        stmt = stmt.offset(offset).limit(limit+1)
     rows = []
     with engine.connect() as c:
         # Encrypted bodies cannot be searched with LIKE. Decrypt local unique
@@ -63,13 +63,13 @@ def questions(q: str = Query("", max_length=160), offset: int = Query(0, ge=0), 
                     platform=row["platform_id"], username=row["username"], key=row["api_key_name"],
                     first=iso(row["first_at"]), last=iso(row["last_at"]), count=int(row["used_times"]),
                     preview=row["text"][:140], truncated=len(row["text"])>140))
-                if len(rows)>PAGE:
+                if len(rows)>limit:
                     break
         finally:
             stream.close()
         if not rows and not any((term,offset,username,key_name)) and user["role"]=="admin":
             return {"rows":[],"more":False,"empty_reason":"暂未采集到符合提取规则的提问。可在平台管理查看提问采集进度。"}
-    return {"rows":rows[:PAGE],"more":len(rows)>PAGE}
+    return {"rows":rows[:limit],"more":len(rows)>limit}
 
 
 @router.get("/questions/{result_id}")
@@ -95,7 +95,7 @@ def platforms(user=Depends(admin)):
 @router.get("/raw/{pid}")
 def raw_records(pid: str, day: date, q: str = Query("", max_length=160),
                 before: int | None = Query(None, gt=0), scope: Literal["all","identity","body"]="all",
-                user=Depends(admin)):
+                user=Depends(admin),limit:int=Query(PAGE,ge=1,le=100)):
     low,high=source.bounds(day)
     conditions=["e.created_at >= %(low)s", "e.created_at < %(high)s"]
     params={"low":low,"high":high}
@@ -114,7 +114,7 @@ def raw_records(pid: str, day: date, q: str = Query("", max_length=160),
             conditions.append("("+" OR ".join(matches)+")")
     # Limit index-ordered candidates before touching TOASTed prompt bodies.
     # For a body search the extra candidate signals that another block exists.
-    batch_size=64 if body_search else PAGE
+    batch_size=max(64,limit) if body_search else limit
     params["limit"]=batch_size+1
     sql="""WITH batch AS MATERIALIZED (
         SELECT e.id, e.created_at, e.username_snapshot, e.api_key_name_snapshot, e.full_prompt
@@ -135,14 +135,14 @@ def raw_records(pid: str, day: date, q: str = Query("", max_length=160),
         raise HTTPException(exc.code,str(exc)) from exc
     if body_search:
         matches=[r for r in rows[:batch_size] if r.pop("matched")]
-        more=len(matches)>PAGE or len(rows)>batch_size
+        more=len(matches)>limit or len(rows)>batch_size
         cursor=None
-        if len(matches)>PAGE:
-            cursor=matches[PAGE-1]["id"]
+        if len(matches)>limit:
+            cursor=matches[limit-1]["id"]
         elif more:
             cursor=rows[batch_size-1]["id"]
-        return {"rows":matches[:PAGE],"more":more,"next_before":cursor}
-    return {"rows":rows[:PAGE],"more":len(rows)>PAGE}
+        return {"rows":matches[:limit],"more":more,"next_before":cursor}
+    return {"rows":rows[:limit],"more":len(rows)>limit}
 
 
 @router.get("/raw/{pid}/{event_id}")

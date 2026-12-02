@@ -2,7 +2,7 @@
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -97,10 +97,28 @@ def put_budget(data: BudgetSettings, _=Depends(admin)):
 
 
 @router.get("/audit")
-def audit(week: date | None = None, user=Depends(current_user)):
+def audit(week: date | None = None, user=Depends(current_user),limit:int|None=Query(None,ge=1,le=100),
+          after:str="", review:Literal["all","pending","reviewed"]="all"):
     week = target_week(week)
     with engine.connect() as conn:
-        return {"week": week.isoformat(), "rows": ops.weekly_rows(conn, user, week)}
+        if limit is None:
+            return {"week": week.isoformat(), "rows": ops.weekly_rows(conn, user, week)}
+        from .identity import employees
+        query=ops.scope(select(employees.c.emp_no),user)
+        if review=="reviewed":
+            query=query.join(ops.weekly,ops.weekly.c.emp_no==employees.c.emp_no).where(
+                ops.weekly.c.week==week,ops.weekly.c.reviewed_by.is_not(None))
+        rows=[]
+        while len(rows)<=limit:
+            owners=conn.scalars(query.where(employees.c.emp_no>after).order_by(employees.c.emp_no).limit(limit+1)).all()
+            if not owners:
+                break
+            rows.extend(row for row in ops.weekly_rows(conn,user,week,owners=owners)
+                        if review=="all" or row["reviewed"]==(review=="reviewed"))
+            after=owners[-1]
+            if len(owners)<=limit:
+                break
+        return {"week":week.isoformat(),"rows":rows[:limit],"more":len(rows)>limit}
 
 
 @router.get("/audit/{emp_no}")

@@ -27,11 +27,13 @@ def selected(user,owner=None,low=None,high=None):
     return joined,emp,where
 
 
-def groups(c,user,owner=None,low=None,high=None,origins=False):
+def groups(c,user,owner=None,low=None,high=None,origins=False,owners=None):
     """Compare Python strings exactly (incl. padding and case), avoiding MySQL PAD SPACE.
     digest is SHA-256 of the exact projected UTF-8. Fetch bodies only for chosen records.
     """
     joined,emp,where=selected(user,owner,low,high)
+    if owners is not None:
+        where.append(emp.in_(owners))
     cols=(emp.label("owner"),p.c.platform_id,p.c.source_id,p.c.user_id,p.c.key_id,p.c.username,
           p.c.api_key_name,p.c.digest,p.c.at)
     rows=c.execute(sa.select(*cols).select_from(joined).where(*where))

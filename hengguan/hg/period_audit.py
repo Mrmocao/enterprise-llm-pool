@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from . import ops, prompt_views
 from .auth import current_user, admin
+from .daily import overview_rows, consistent_snapshot
 from .db import metadata, engine, secret_box
 from .identity import bindings, employees, ownership
 from .rollup import read_facts
@@ -198,7 +199,7 @@ def saved_scope(c,row,user,low,high,bindings_hash,models=None):
     return bool(count) and count==len(evidence_rows) and all(a["text"]==b["text"] for a,b in zip(stored,evidence_rows))
 
 
-def saved_reports(c,user,period,start_day,owner=None):
+def saved_reports(c,user,period,start_day,owner=None,owners=None):
     joined=summaries.join(inputs,inputs.c.id==summaries.c.id).join(
         employees,employees.c.emp_no==summaries.c.owner).outerjoin(
         summary_bindings,summary_bindings.c.summary_id==summaries.c.id).outerjoin(
@@ -208,6 +209,8 @@ def saved_reports(c,user,period,start_day,owner=None):
         summaries.c.period==period,summaries.c.start_day==start_day,summaries.c.state=="generated"),user)
     if owner is not None:
         query=query.where(summaries.c.owner==owner)
+    if owners is not None:
+        query=query.where(summaries.c.owner.in_(owners))
     return c.execute(query.order_by(summaries.c.updated.desc(),summaries.c.id.desc())).mappings().all()
 
 
@@ -267,20 +270,33 @@ def member(conn, user, owner):
 
 
 @router.get("")
-def overview(period: Period="week", start_day: date | None=None, user=Depends(current_user)):
+def overview(period: Period="week", start_day: date | None=None, user=Depends(current_user),
+             offset:int=Query(0,ge=0), limit:int|None=Query(None,ge=1,le=100), q:str=""):
     first, today, low, high = bounds(period, start_day=start_day)
     with engine.connect() as c:
+        consistent_snapshot(c)
+        people=ops.scope(sa.select(employees),user)
+        if term:=q.strip().lower():
+            people=people.where(sa.or_(*(sa.func.lower(col).contains(term,autoescape=True)
+                for col in (employees.c.emp_no,employees.c.name,employees.c.studio))))
         roster = {r.emp_no:dict(emp_no=r.emp_no,name=r.name,studio=r.studio,requests=0,
-            events=0,questions=0,snapshots=0,summary_text="",summary_titles=[],summary_basis="none",evidence_first=None,evidence_last=None) for r in c.execute(ops.scope(sa.select(employees),user))}
-        hourly = read_facts(c,low,high)
-        j,e,where = scoped(hourly,user,low,high)
-        for emp,n in c.execute(sa.select(e,sa.func.sum(hourly.c.requests)).select_from(j).where(*where).group_by(e)):
-            roster[emp]["requests"]=int(n)
-        for group in prompt_views.groups(c,user,low=low,high=high):
-            row=roster[group["owner"]]
-            row["events"]+=group["count"]
-            row["questions"]+=1
-        reports=saved_reports(c,user,period,first)
+            events=0,questions=0,snapshots=0,summary_text="",summary_titles=[],summary_basis="none",evidence_first=None,evidence_last=None) for r in c.execute(people)}
+        for usage_row in overview_rows(c,first,today,user,"",""):
+            if usage_row.emp_no in roster:
+                roster[usage_row.emp_no]["requests"]+=int(usage_row.requests)
+        joined,owner,where=prompt_views.selected(user,low=low,high=high)
+        p=sql_prompts.c
+        # Preserve MySQL case and trailing spaces in exact source identity buckets.
+        def exact(col):
+            return sa.cast(col,sa.dialects.mysql.BINARY) if c.dialect.name=="mysql" else col
+        groups=sa.select(owner.label("owner"),sa.func.count().label("n")).select_from(joined).where(
+            *where).group_by(owner,p.platform_id,p.user_id,exact(p.username),exact(p.api_key_name),p.digest).subquery()
+        for emp,n,events_count in c.execute(sa.select(groups.c.owner,sa.func.count(),sa.func.sum(groups.c.n)).group_by(groups.c.owner)):
+            if emp in roster:
+                roster[emp].update(questions=n,events=int(events_count))
+        ranked=sorted(roster.values(),key=lambda r:(-r["questions"],-r["requests"],r["emp_no"]))
+        page=ranked[offset:offset+limit if limit else None]
+        reports=saved_reports(c,user,period,first,owners=[row["emp_no"] for row in page])
         bindings_hash=binding_fingerprint(c) if any(r["basis"]=="usage" for r in reports) else None
         for report in reports:
             employee=roster[report["owner"]]
@@ -292,7 +308,7 @@ def overview(period: Period="week", start_day: date | None=None, user=Depends(cu
             if text:
                 titles=[t["title"] for t in report["topics"] if t.get("title")]
                 employee.update(summary_text=text,summary_titles=titles,summary_basis=report["basis"],evidence_first=report["evidence_first"],evidence_last=report["evidence_last"])
-    return dict(first=first,last=today,rows=sorted(roster.values(),key=lambda r:(-r["questions"],-r["snapshots"],-r["requests"],r["emp_no"])))
+    return dict(first=first,last=today,rows=page,more=offset+len(page)<len(ranked))
 
 
 @router.get("/{owner}/prompts")

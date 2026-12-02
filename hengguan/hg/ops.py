@@ -159,11 +159,11 @@ def scope(query, user):
     return query
 
 
-def evidence_rows(conn, user, week, emp_no=None):
+def evidence_rows(conn, user, week, emp_no=None, owners=None):
     from . import prompt_views
     found=defaultdict(lambda: {"items": {}, "candidates": []})
     start=local_day(week)
-    rows=prompt_views.groups(conn,user,emp_no,start,start+7*DAY,origins=True)
+    rows=prompt_views.groups(conn,user,emp_no,start,start+7*DAY,origins=True,owners=owners)
     for g in reversed(prompt_views.bodies(conn,rows)):
         found[g["owner"]]["items"][prompt_views.identity(g)]={k:g[k] for k in (
             "text","count","first","last","username","api_key_name","user_id")} | {
@@ -176,9 +176,9 @@ def evidence_signature(items):
     return hashlib.sha256(serialized.encode()).hexdigest()
 
 
-def weekly_rows(conn, user, week, emp_no=None):
+def weekly_rows(conn, user, week, emp_no=None, owners=None):
     from .identity import employees as em
-    evs = evidence_rows(conn, user, week, emp_no)
+    evs = evidence_rows(conn, user, week, emp_no, owners)
     v = versions
     w = weekly
     j = em.outerjoin(w, (w.c.week == week) & (w.c.emp_no == em.c.emp_no)).outerjoin(v,
@@ -188,6 +188,8 @@ def weekly_rows(conn, user, week, emp_no=None):
                            v.c.topics).select_from(j), user)
     if emp_no is not None:
         query = query.where(em.c.emp_no == emp_no)
+    if owners is not None:
+        query = query.where(em.c.emp_no.in_(owners))
     rows = []
     for row in conn.execute(query.order_by(em.c.emp_no)).mappings():
         evidence = evs[row["emp_no"]]

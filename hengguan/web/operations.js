@@ -21,7 +21,7 @@ function lastWeekAudit(controls){
 
   const rows=d.rows.filter(r=>state.auditFilter==="all"||(state.auditFilter==="reviewed"?r.reviewed:!r.reviewed));
 
-  return heading("核对上个完整自然周的工作主题和提问证据。",controls)+panel("周摘要复核",'<p class="sub">'+esc(d.week)+'</p>'+auditRows(rows),segments({all:"全部",pending:"待复核",reviewed:"已复核"},state.auditFilter,"auditFilter"));
+  return heading("核对上个完整自然周的工作主题和提问证据。",controls)+panel("周摘要复核",'<p class="sub">'+esc(d.week)+'</p>'+auditRows(rows)+auditMore(d.more),segments({all:"全部",pending:"待复核",reviewed:"已复核"},state.auditFilter,"auditFilter"));
 
 }
 
@@ -58,6 +58,60 @@ async function showEvidence(empNo){
 
 let auditSearch="";
 const generatingSummaries=new Set();
+
+function auditMore(more){
+  return more?'<div class="audit-more">'+button("加载更多","auditMore")+'</div>':"";
+}
+function peoplePath(offset,first){
+  return "activity?"+new URLSearchParams({period:state.auditPeriod,start_day:first,q:auditSearch,offset,limit:20});
+}
+let searchTimer, searchVersion=0;
+function searchAuditPeople(value){
+  auditSearch=value;
+  const version=++searchVersion, data=state.data, host=$("#audit-people");
+  clearTimeout(searchTimer);
+  host.textContent="正在查询…";
+  document.querySelector(".audit-more")?.remove();
+  searchTimer=setTimeout(async()=>{
+    if(!host.isConnected)return;
+    try{
+      const page=await api(peoplePath(0,data.first));
+      if(!host.isConnected||version!==searchVersion)return;
+      Object.assign(data,page,{nextOffset:page.rows.length});
+      host.innerHTML=activityRows(data.rows);
+      host.insertAdjacentHTML("afterend",auditMore(page.more));
+    }catch(err){
+      if(host.isConnected&&version===searchVersion)host.innerHTML=esc(err.message)+button("重试","retry");
+    }
+  },200);
+}
+async function moreAuditRows(el){
+  const data=state.data, period=state.auditPeriod;
+  if(["questions","raw"].includes(period)){await pageRecords(recordList.page+1);return;}
+  const offset=data.nextOffset??data.rows.length;
+  const path=period==="history"?archivePath(offset):period==="last"?
+    "audit?"+new URLSearchParams({week:data.week,after:data.rows.at(-1).emp_no,limit:20,review:state.auditFilter}):
+    peoplePath(offset,data.first);
+  const page=await api(path);
+  if(!el.isConnected||data!==state.data)return;
+  const key=period==="history"?"id":"emp_no", seen=new Set(data.rows.map(r=>r[key]));
+  const rows=page.rows.filter(r=>!seen.has(r[key]));
+  data.rows.push(...rows);
+  data.nextOffset=offset+page.rows.length;
+  data.more=page.more??(data.nextOffset<page.total);
+  if(period==="history"){
+    $("#app tbody").insertAdjacentHTML("beforeend",archiveRows(rows).map(cells=>"<tr>"+cells.map(cell=>"<td>"+cell+"</td>").join("")+"</tr>").join(""));
+  }else if(period==="last"){
+    if(rows.length)el.parentElement.insertAdjacentHTML("beforebegin",auditRows(rows));
+  }else{
+    $("#audit-people").insertAdjacentHTML("beforeend",rows.map(auditEmployeeRow).join(""));
+  }
+  if(!data.more)el.parentElement.remove();
+}
+window.addEventListener("scroll",()=>{
+  const more=document.querySelector(".audit-more button");
+  if(more&&!more.disabled&&!more.dataset.retry&&more.getBoundingClientRect().top<window.innerHeight+100)more.click();
+},{passive:true});
 
 function topicHeading(text){
   const line=String(text||"").trim().split(/\n/)[0];
@@ -151,7 +205,7 @@ function audit(){
   const daily=state.auditPeriod==="day";
   const calendar=daily?field("排查日期",input("auditDay",d.first,"date",'required max="'+new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai"}).format(new Date())+'"')):"";
   return heading("选择人员，查看最近使用、去重提问和周期工作内容。",periods)
-    +panel("人员使用记录",'<p class="sub">'+esc(d.first)+(daily?"":" — "+esc(d.last))+' · 北京时间</p><div id="audit-people">'+activityRows(d.rows)+'</div>','<div class="tools">'+calendar+search+'</div>');
+    +panel("人员使用记录",'<p class="sub">'+esc(d.first)+(daily?"":" — "+esc(d.last))+' · 北京时间</p><div id="audit-people">'+activityRows(d.rows)+'</div>'+auditMore(d.more),'<div class="tools">'+calendar+search+'</div>');
 }
 let activitySeq=0;
 let activeActivity=null;
@@ -372,6 +426,10 @@ function settings(){
 }
 async function opsAction(action,v,element){
   switch(action){
+    case "auditMore":
+      try{delete element.dataset.retry;await moreAuditRows(element);}
+      catch(err){element.dataset.retry="1";element.textContent="重试加载";throw err;}
+      return true;
     case "recordPage":await pageRecords(Number(v));return true;
     case "recordDetail":await recordDetail(Number(v));return true;
     case "topicDetail":await showTopicDetail(v);return true;
@@ -395,7 +453,7 @@ async function opsAction(action,v,element){
     case "closeActivityModels":$("#activity-model-dialog")?.close();return true;
     case "activityCalls":await activityCalls(Number(v));return true;
     case "activityDetail":await showActivity(v);return true;
-    case "auditFilter":state.auditFilter=v;render();return true;
+    case "auditFilter":state.auditFilter=v;await loadPage();return true;
     case "evidence":await showEvidence(v);return true;
     case "review":
       await api("audit/"+encodeURIComponent(v)+"/review?week="+encodeURIComponent($("#inside").dataset.week),"POST",{reviewed:$("#inside").dataset.reviewed!=="true",version:Number($("#inside").dataset.version)});

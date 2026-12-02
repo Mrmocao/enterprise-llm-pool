@@ -63,13 +63,18 @@ async function submitLlmForm(form,mode) {
   result.textContent="模型配置已保存";
 }
 
-function archivePath(){
-  const p=new URLSearchParams({period:archiveFilters.period,offset:String(archiveFilters.offset),limit:"30"});
+function archivePath(offset=0){
+  const p=new URLSearchParams({period:archiveFilters.period,offset:String(offset),limit:"20"});
   if(archiveFilters.start_day)p.set("start_day",archiveFilters.start_day);
   if(archiveFilters.owner)p.set("owner",archiveFilters.owner);
   return "activity/history?"+p;
 }
 
+function archiveRows(rows){
+  return rows.map(row=>[esc(row.start_day)+" — "+esc(row.end_day),esc(row.name||row.owner)+'<small class="sub">'+esc(row.owner)+'</small>',
+    esc(row.studio||"待分配"),esc(archiveBasis[row.basis]||"—")+(row.legacy?" · 历史版本":""),esc(archiveStates[row.state]||row.state),
+    esc(row.updated||"—"),button("查看归档","archiveDetail",row.id,"link")]);
+}
 function historyView(controls){
   const data=state.data;
   const filter='<form data-form="archiveFilter" class="archive-filters">'
@@ -77,14 +82,10 @@ function historyView(controls){
     +field("周期起始日",input("start_day",archiveFilters.start_day,"date"))
     +field("员工工号",input("owner",archiveFilters.owner,"search",'placeholder="全部员工"'))
     +'<button class="btn">查询归档</button></form>';
-  const rows=data.rows.map(row=>[esc(row.start_day)+" — "+esc(row.end_day),esc(row.name||row.owner)+'<small class="sub">'+esc(row.owner)+'</small>',
-    esc(row.studio||"待分配"),esc(archiveBasis[row.basis]||"—")+(row.legacy?" · 历史版本":""),esc(archiveStates[row.state]||row.state),
-    esc(row.updated||"—"),button("查看归档","archiveDetail",row.id,"link")]);
-  const prev=archiveFilters.offset>0?button("上一页","archivePage",Math.max(0,archiveFilters.offset-data.limit)):"";
-  const next=archiveFilters.offset+data.limit<data.total?button("下一页","archivePage",archiveFilters.offset+data.limit):"";
+  const rows=archiveRows(data.rows);
   return heading("按周期查看员工总结、生成状态和引用依据。",controls)
     +panel("历史归档",filter+(rows.length?table(["归档时段","员工 / 工号","工作室","总结类型","状态","生成时间","详情"],rows):empty("此范围暂无归档记录"))
-       +'<div class="btns">'+prev+next+'</div>','<small>共 '+fmt(data.total)+' 条</small>');
+       +auditMore(data.rows.length<data.total),'<small>共 '+fmt(data.total)+' 条</small>');
 }
 
 let archiveRequest=0;

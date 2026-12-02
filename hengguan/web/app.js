@@ -22,9 +22,9 @@ async function loadPage(){
     return;
   }
   $("#app").innerHTML=heading("")+panel("正在读取数据",'<div class="sub" role="status">加载中…</div>');
-  const periodParams=new URLSearchParams({period:state.auditPeriod});
+  const periodParams=new URLSearchParams({period:state.auditPeriod,limit:20,q:auditSearch});
   if(state.auditPeriod==="day" && state.auditDay)periodParams.set("start_day",state.auditDay);
-  const path=["overview","usage","users","monthly"].includes(p)?"dashboard?"+query(p==="monthly"):(p==="audit"?(state.auditPeriod==="last"?"audit":state.auditPeriod==="history"?archivePath():"activity?"+periodParams):p);
+  const path=["overview","usage","users","monthly"].includes(p)?"dashboard?"+query(p==="monthly"):(p==="audit"?(state.auditPeriod==="last"?"audit?limit=20&review="+state.auditFilter:state.auditPeriod==="history"?archivePath():"activity?"+periodParams):p);
   try{
     const data=p==="settings" ? await Promise.all([api(path),api("settings/llm")]).then(([budget,llm])=>({...budget,llm})) : await api(path);
     if(seq!==state.seq||!state.me)return;
@@ -115,7 +115,7 @@ document.addEventListener("change",async e=>{
 document.addEventListener("input",e=>{
   if(e.target.form?.dataset.form==="rules")updateRuleChanges(e.target.form);
   if(e.target.name==="poolSearch"){updatePoolRows();return;}
-  if(e.target.name==="auditSearch"){auditSearch=e.target.value;$("#audit-people").innerHTML=activityRows(state.data.rows);return;}
+  if(e.target.name==="auditSearch"){searchAuditPeople(e.target.value);return;}
   if(e.target.name==="search"){state.search=e.target.value;$("#tree").innerHTML=treeHtml();}
 });
 function updateRuleChanges(form){
