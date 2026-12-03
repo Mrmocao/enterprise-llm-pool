@@ -92,47 +92,47 @@ function monthKeyDetail(label,keys){
 function employeeGroups(){
   const owners=new Map();
   (state.data.keys||[]).forEach((r,index)=>{
-    const emp=r.emp_no||JSON.stringify([r.platform_id,r.user_id]),account=JSON.stringify([r.platform_id,r.user_id]);
+    const account=JSON.stringify([r.platform_id,r.user_id_text??r.user_id]),emp=r.emp_no||account;
     if(!owners.has(emp))owners.set(emp,{id:emp,name:r.name||"待识别账号",emp_no:r.emp_no,studio:r.studio,accounts:new Map(),cost:0,tokens:0,requests:0});
     const owner=owners.get(emp);
-    if(!owner.accounts.has(account))owner.accounts.set(account,{id:account,label:(r.platform_name||r.platform_id)+" · "+r.user_id,keys:[],cost:0,tokens:0,requests:0});
+    if(!owner.accounts.has(account))owner.accounts.set(account,{id:account,label:(r.platform_name||r.platform_id)+" · "+(r.user_id_text??r.user_id),keys:[],cost:0,tokens:0,requests:0});
     const a=owner.accounts.get(account);a.keys.push({...r,index});
     for(const key of ["cost","tokens","requests"]){owner[key]+=num(r[key]);a[key]+=num(r[key]);}
   });
   return [...owners.values()];
 }
 let quickBindingContext=null;
+function unboundIdentityCatalog(roster){
+  const bound=new Set(roster.bindings.map(bindingKey));
+  return [...roster.accounts.map(r=>({...r,kind:"account"})),...roster.keys.map(r=>({...r,kind:"key"}))]
+    .filter(identity=>!bound.has(bindingKey(identity)));
+}
 function unassignedGroups(){
   return employeeGroups().filter(group=>!group.emp_no);
 }
-function quickIdentityKey(identity){
-  return JSON.stringify([identity.platform_id,identity.kind,identity.source_id]);
-}
 function quickBindingIdentities(group,roster){
-  const bound=new Set((roster.bindings||[]).map(binding=>JSON.stringify([binding.platform_id,binding.kind,binding.source_id])));
-  const identities=new Map();
+  const sources=new Set();
   for(const account of group.accounts.values()) for(const row of account.keys){
     const kind=row.key_id==null?"account":"key";
-    const sourceId=kind==="account"?row.user_id:row.key_id;
+    const sourceId=kind==="account"?row.user_id_text:row.key_id_text;
     if(sourceId==null)continue;
-    const identity={platform_id:row.platform_id,kind,source_id:Number(sourceId),source_id_text:String(sourceId),
-      name:kind==="account"?account.label:(row.key_name||("Key #"+row.key_id))};
-    if(!bound.has(quickIdentityKey(identity)))identities.set(quickIdentityKey(identity),identity);
+    sources.add(bindingKey({platform_id:row.platform_id,kind,source_id_text:sourceId}));
   }
-  return [...identities.values()];
+  return unboundIdentityCatalog(roster).filter(identity=>sources.has(bindingKey(identity)));
 }
-function quickBindingForm(mode){
+function quickBindingForm(mode,sourceIndex=0){
   const ctx=quickBindingContext;
-  if(!ctx?.identities?.length)return empty("该条目已完成绑定，请刷新页面。");
+  if(!ctx?.identities?.length)return empty("没有可绑定的来源账号或 API Key。");
   const identities=ctx.identities.map((identity,index)=>[index,
     (ctx.roster.platform_names[identity.platform_id]||identity.platform_id)+" · "+
     (identity.kind==="account"?"平台账号":"API Key")+" "+identity.source_id_text+" · "+identity.name]);
-  const source=field("待绑定来源",select("sourceIndex","待绑定来源",identities,0));
-  if(mode==="new")return '<form data-form="quickEmployeeBinding" class="formgrid">'+source+
+  const source=field("待绑定来源",select("sourceIndex","待绑定来源",identities,sourceIndex));
+  const modes=segments({existing:"选择已有员工",new:"手动新增员工"},mode,"quickBindingMode");
+  if(mode==="new")return modes+'<form data-form="quickEmployeeBinding" class="formgrid">'+source+
     field("工号",input("emp_no","","text","required maxlength=60"))+field("姓名",input("name","","text","required maxlength=120"))+
     field("工作室",input("studio","","text","required maxlength=100"))+"<p class=\"hint\">保存后会新增员工，并将所选来源身份绑定到该员工。</p>"+
     '<p class="error form-error" role="alert"></p><button class="btn primary">录入并绑定</button></form>';
-  return '<form data-form="quickBinding" class="formgrid">'+source+
+  return modes+'<form data-form="quickBinding" class="formgrid">'+source+
     field("归属员工",select("emp_no","归属员工",[["","请选择员工"],...(ctx.roster.employees||[]).map(e=>[e.emp_no,e.emp_no+" · "+e.name+" · "+(e.studio||"待分配")])]))+
     '<p class="hint">绑定后该来源的历史和后续用量会归入所选员工。Key 绑定优先于平台账号绑定。</p>'+
     '<p class="error form-error" role="alert"></p><button class="btn primary">保存绑定</button></form>';
@@ -143,6 +143,11 @@ async function openQuickBinding(groupId,mode="existing"){
   const roster=await api("roster");
   quickBindingContext={group,roster,identities:quickBindingIdentities(group,roster)};
   drawer(mode==="new"?"录入并绑定工作室":"绑定未识别身份",quickBindingForm(mode));
+}
+async function openManualEmployeeBinding(){
+  const roster=await api("roster");
+  quickBindingContext={roster,identities:unboundIdentityCatalog(roster)};
+  drawer("新增员工并绑定工作室",quickBindingForm("new"));
 }
 function unassignedPicker(){
   const groups=unassignedGroups();
@@ -171,11 +176,15 @@ function treeHtml(){
   return table(["员工 / 平台账号 / Key","工作室 / 分组","请求数","Token","金额 USD"],rows);
 }
 function users(){
-  const actions=hasMenu("roster")?button("处理未识别","unassignedPicker","","btn"):"";
+  const actions=hasMenu("roster")?button("新增员工并绑定","manualEmployeeBinding","","btn primary")+button("处理未识别","unassignedPicker","","btn"):"";
   return heading("点击名称旁的「查看折线图」，可按天或小时核对消耗。",filters()+actions)+monitorPanel()+panel("员工与调用身份",'<div class="tools">'+input("search",state.search,"search",'aria-label="搜索员工或 Key" placeholder="搜索姓名、工号或 Key"')+select("sort","排序指标",[["cost","按费用排序"],["requests","按请求排序"],["tokens","按 Token 排序"]],state.sort)+'</div><div id="tree">'+treeHtml()+'</div>',"", "tablepanel");
 }
 async function analyticsAction(action,value){
   switch(action){
+    case "quickBindingMode":{
+      const index=$("#inside select[name=sourceIndex]").value;
+      drawer("绑定工作室",quickBindingForm(value,index));return true;}
+    case "manualEmployeeBinding":await openManualEmployeeBinding();return true;
     case "unassignedPicker":drawer("处理未识别身份",unassignedPicker());return true;
     case "unassignedBind":await openQuickBinding(value,"existing");return true;
     case "unassignedNew":await openQuickBinding(value,"new");return true;

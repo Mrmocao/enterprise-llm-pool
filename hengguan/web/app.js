@@ -129,7 +129,7 @@ document.addEventListener("change",async e=>{
       $("#apply-binding").disabled=true;
       if(t.files.length)t.form.requestSubmit();
     }
-    else if(t.name==="sourceIndex")updateBinding(t.form);
+    else if(t.name==="sourceIndex"&&t.form.dataset.form==="binding")updateBinding(t.form);
   }catch(err){notice(err.message);}
 });
 document.addEventListener("input",e=>{

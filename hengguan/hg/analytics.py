@@ -285,6 +285,8 @@ def user_keys(conn, days, user, platform_id, studio, names, today):
             key = (pid,r.user_id,r.key_id,r.group_name)
             if key not in leaves:
                 leaves[key] = dict(platform_id=pid,platform_name=names.get(pid,pid),user_id=r.user_id,
+                    user_id_text=str(r.user_id) if r.user_id is not None else None,
+                    key_id_text=str(r.key_id) if r.key_id is not None else None,
                     key_id=r.key_id,key_name=r.key_name or f"Key #{r.key_id}",group_name=r.group_name or "",
                     null_group=r.group_name is None,emp_no=r.owner or "",name=r.name or "未识别账号",
                     studio=r.studio or "",**tally())

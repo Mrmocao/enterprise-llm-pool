@@ -133,6 +133,45 @@ def test_auto_match_bindings_by_unique_employee_number(db):
         assert c.scalar(sa.select(identity.bindings.c.emp_no).where(identity.bindings.c.source_id == 10)) == "E-001"
         assert identity.auto_match_bindings(c, apply=True)["applied_count"] == 0
 
+def test_manual_employee_binding_is_atomic_and_visible_to_roster(db):
+    from fastapi import HTTPException
+    with db.begin() as c:
+        c.execute(source.accounts.insert(), dict(platform_id="A", source_id=99, name="账号 #99"))
+        c.execute(source.source_keys.insert(), dict(platform_id="A", source_id=9007199254740993, user_id=1, name="个人 Key"))
+        put(c, "A", 90, 9007199254740993, "X", 300, datetime(2026,11,30,8))
+    result = identity.employee_and_binding(identity.EmployeeBinding(
+        emp_no="E-099", name="手工录入", studio="新工作室", platform_id="A", source_id=99, kind="account"))
+    assert result["ok"] is True
+    with db.connect() as c:
+        employee = c.execute(sa.select(identity.employees).where(identity.employees.c.emp_no == "E-099")).mappings().one()
+        binding = c.execute(sa.select(identity.bindings).where(identity.bindings.c.source_id == 99)).mappings().one()
+        assert employee["studio"] == "新工作室"
+        assert binding["emp_no"] == "E-099"
+    with pytest.raises(HTTPException) as duplicate:
+        identity.employee_and_binding(identity.EmployeeBinding(
+            emp_no="E-100", name="不应创建", studio="研发", platform_id="A", source_id=99, kind="account"))
+    assert duplicate.value.status_code == 409
+    with db.connect() as c:
+        assert not c.scalar(sa.select(identity.employees.c.emp_no).where(identity.employees.c.emp_no == "E-100"))
+    with pytest.raises(HTTPException) as missing:
+        identity.employee_and_binding(identity.EmployeeBinding(
+            emp_no="E-101", name="不应创建", studio="研发", platform_id="A", source_id=404, kind="account"))
+    assert missing.value.status_code == 422
+    with db.connect() as c:
+        assert not c.scalar(sa.select(identity.employees.c.emp_no).where(identity.employees.c.emp_no == "E-101"))
+    key = dict(name="新员工", studio="研发", platform_id="A", source_id=9007199254740993, kind="key")
+    with pytest.raises(HTTPException) as existing:
+        identity.employee_and_binding(identity.EmployeeBinding(emp_no="E-099", **key))
+    assert existing.value.status_code == 409
+    identity.employee_and_binding(identity.EmployeeBinding(emp_no="E-102", **key))
+    roster = identity.roster()
+    assert any(b["source_id_text"]=="9007199254740993" and b["emp_no"]=="E-102" for b in roster["bindings"])
+    assert any(e["emp_no"]=="E-102" and e["studio"]=="研发" for e in roster["employees"])
+    with db.connect() as c:
+        row, = a.user_keys(c,7,ADMIN,"A","研发",{},TODAY)
+        assert (row["emp_no"], row["key_id_text"], row["tokens"]) == ("E-102", "9007199254740993", 300)
+        assert next(e for e in report(c)["employees"] if e["emp_no"]=="E-102")["tokens"]==300
+
 def test_overview_daily_cold_partial_warm_and_rebind(db):
     from hg import daily
     with db.begin() as c:

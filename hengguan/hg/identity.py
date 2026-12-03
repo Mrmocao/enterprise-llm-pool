@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import Table, Column, String, BigInteger, select, func, and_
+from sqlalchemy.exc import IntegrityError
 
 from .auth import require_menu
 from .db import metadata, engine
@@ -70,11 +71,41 @@ class Employee(BaseModel):
     name: str = Field(min_length=1,max_length=120)
     studio: str = Field(default="",max_length=100)
 
-class Binding(BaseModel):
+class SourceIdentity(BaseModel):
     platform_id: str = Field(min_length=1,max_length=64)
     source_id: int
     kind: Literal["account","key"]
+
+class Binding(SourceIdentity):
     emp_no: str = Field(max_length=60)
+
+class EmployeeBinding(Employee, SourceIdentity):
+    studio: str = Field(min_length=1, max_length=100)
+
+def lock_source(conn, data):
+    table = accounts if data.kind == "account" else source_keys
+    query = select(table.c.source_id).where(table.c.platform_id == data.platform_id,
+                                            table.c.source_id == data.source_id)
+    if not conn.execute(query.with_for_update()).first():
+        raise HTTPException(422, "来源身份不存在")
+
+@router.post("/employees/bind")
+def employee_and_binding(data: EmployeeBinding):
+    member = dict(emp_no=data.emp_no.strip(), name=data.name.strip(), studio=data.studio.strip())
+    if not all(member.values()):
+        raise HTTPException(422, "工号、姓名和工作室必填")
+    source = data.model_dump(include={"platform_id", "kind", "source_id"})
+    with engine.begin() as c:
+        lock_source(c, data)
+        try:
+            c.execute(employees.insert().values(**member))
+        except IntegrityError as exc:
+            raise HTTPException(409, "工号已存在，请选择已有员工") from exc
+        try:
+            c.execute(bindings.insert().values(**source, emp_no=member["emp_no"]))
+        except IntegrityError as exc:
+            raise HTTPException(409, "该来源身份已有绑定，请刷新后核对归属") from exc
+    return {"ok": True}
 
 @router.post("/employees")
 def employee(data: Employee, mode: Literal["create", "edit", "upsert"] = "upsert"):
@@ -105,11 +136,8 @@ def delete_employee(emp_no: str):
 
 @router.post("/bindings")
 def bind(data: Binding):
-    table = accounts if data.kind == "account" else source_keys
     with engine.begin() as c:
-        if not c.execute(select(table.c.source_id).where(table.c.platform_id==data.platform_id,
-                           table.c.source_id==data.source_id).with_for_update()).first():
-            raise HTTPException(422,"来源身份不存在")
+        lock_source(c, data)
         if data.emp_no and not c.execute(select(employees.c.emp_no).where(employees.c.emp_no==data.emp_no).with_for_update()).first():
             raise HTTPException(422,"未知工号")
         c.execute(bindings.delete().where(bindings.c.platform_id==data.platform_id,bindings.c.kind==data.kind,
