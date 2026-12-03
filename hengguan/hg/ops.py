@@ -18,9 +18,8 @@ from uuid import uuid4
 import httpx
 import sqlalchemy as sa
 from sqlalchemy import Column as C
-from sqlalchemy.dialects.mysql import MEDIUMTEXT
 
-from .db import engine, metadata
+from .db import engine, metadata, json_field
 from .rollup import hour, read_facts
 
 LOCAL = timezone(timedelta(hours=8), "Asia/Shanghai")
@@ -34,19 +33,6 @@ DEFAULTS = {
 }
 
 
-class JsonText(sa.TypeDecorator):
-    """SQLAlchemy keeps JSON conversion for MySQL servers predating native JSON."""
-    impl = MEDIUMTEXT
-    cache_ok = True
-
-    def process_bind_param(self, value, dialect):
-        return json.dumps(value, ensure_ascii=False, separators=(",", ":")) if value is not None else None
-
-    def process_result_value(self, value, dialect):
-        return json.loads(value) if value is not None else None
-
-
-json_field = sa.JSON().with_variant(JsonText(), "mysql")
 settings_table = sa.Table("ops_settings", metadata,
     C("id", sa.Integer, primary_key=True), C("value", json_field, nullable=False))
 weekly = sa.Table("ops_weekly", metadata,
@@ -154,7 +140,7 @@ def save_config(conn, values):
 
 def scope(query, user):
     from .identity import employees
-    if user["role"] != "admin":
+    if user["role"] == "viewer":
         return query.where(employees.c.studio == user["studio"])
     return query
 
@@ -457,7 +443,7 @@ def forecast(conn, user, today=None):
     q = scope(sa.select(
         sa.func.sum(sa.case((facts.c.at >= first, facts.c.cost), else_=0)),
         sa.func.sum(sa.case((facts.c.at >= recent, facts.c.cost), else_=0)),
-    ).select_from(joined if user["role"] != "admin" else facts), user)
+    ).select_from(joined if user["role"] == "viewer" else facts), user)
     spent, trailing = (Decimal(x or 0) for x in conn.execute(q).one())
     daily = trailing / Decimal(7)
     days = calendar.monthrange(today.year,today.month)[1] - today.day

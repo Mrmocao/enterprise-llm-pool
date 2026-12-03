@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 
 from . import ops, prompt_views
-from .auth import current_user, admin
+from .auth import require_menu
 from .daily import overview_rows, consistent_snapshot
 from .db import metadata, engine, secret_box
 from .identity import bindings, employees, ownership
@@ -257,7 +257,7 @@ def bounds(period, today=None, start_day=None):
 def scoped(table, user, low, high, owner=None):
     join, emp, _ = ownership(table)
     conditions = [table.c.at >= low, table.c.at < high, emp.is_not(None)]
-    if user["role"] != "admin":
+    if user["role"] == "viewer":
         conditions.append(employees.c.studio == user["studio"])
     if owner is not None:
         conditions.append(emp == owner)
@@ -304,7 +304,7 @@ def activity_counts(c, first, today, low, high, user, cache_key):
 
 
 @router.get("")
-def overview(period: Period="week", start_day: date | None=None, user=Depends(current_user),
+def overview(period: Period="week", start_day: date | None=None, user=Depends(require_menu("audit")),
              offset:int=Query(0,ge=0), limit:int|None=Query(None,ge=1,le=100), q:str=""):
     first, today, low, high = bounds(period, start_day=start_day)
     with engine.connect() as c:
@@ -345,7 +345,7 @@ def overview(period: Period="week", start_day: date | None=None, user=Depends(cu
 @router.get("/{owner}/prompts")
 def employee_prompts(owner:str,period:Period="week",scope:Literal["all","period"]="all",
                      start_day:date|None=None,offset:int=Query(0,ge=0),limit:int=Query(30,ge=1,le=100),
-                     preview:bool=False,user=Depends(current_user)):
+                     preview:bool=False,user=Depends(require_menu("audit"))):
     low,high=bounds(period,start_day=start_day)[2:] if scope=="period" else (None,None)
     with engine.connect() as c:
         member(c,user,owner)
@@ -356,7 +356,7 @@ def employee_prompts(owner:str,period:Period="week",scope:Literal["all","period"
 
 
 @router.get("/{owner}/prompts/{platform_id}/{source_id}")
-def employee_prompt(owner:str,platform_id:str,source_id:int,user=Depends(current_user)):
+def employee_prompt(owner:str,platform_id:str,source_id:int,user=Depends(require_menu("audit"))):
     with engine.connect() as c:
         member(c,user,owner)
         row=prompt_views.single(c,user,owner,platform_id,source_id)
@@ -459,7 +459,7 @@ def history_format(row):
 
 @router.get("/history")
 def history(period:Period|None=None, start_day:date|None=None, owner:str|None=None,
-            offset:int=Query(0,ge=0), limit:int=Query(30,ge=1,le=100), user=Depends(current_user)):
+            offset:int=Query(0,ge=0), limit:int=Query(30,ge=1,le=100), user=Depends(require_menu("audit"))):
     archive=history_query(user)
     where=[]
     for key,value in (("period",period),("start_day",start_day),("owner",owner)):
@@ -473,7 +473,7 @@ def history(period:Period|None=None, start_day:date|None=None, owner:str|None=No
 
 
 @router.get("/history/{report_id}")
-def archived_detail(report_id:str,refs_offset:int=Query(0,ge=0),refs_limit:int=Query(30,ge=1,le=100),user=Depends(current_user)):
+def archived_detail(report_id:str,refs_offset:int=Query(0,ge=0),refs_limit:int=Query(30,ge=1,le=100),user=Depends(require_menu("audit"))):
     archive=history_query(user)
     with engine.connect() as c:
         linked=c.scalar(sa.select(jobs.c.summary_id).where(jobs.c.id==report_id))
@@ -488,7 +488,7 @@ def archived_detail(report_id:str,refs_offset:int=Query(0,ge=0),refs_limit:int=Q
         result.update(topics=[],refs=[],refs_total=0,refs_offset=refs_offset,error=None)
         stored=c.execute(sa.select(summaries.c.topics,summaries.c.error).where(summaries.c.id==report_id)).first()
         if stored:
-            scoped_refs=row["basis"] in ("questions","fragments","sql_prompts") and user["role"]!="admin"
+            scoped_refs=row["basis"] in ("questions","fragments","sql_prompts") and user["role"] == "viewer"
             refs,total=input_page(c,report_id,refs_offset,refs_limit,row["owner"] if scoped_refs else None,
                                   user.get("studio"),row["basis"])
             result.update(topics=stored.topics or [],refs=refs,refs_total=total,error=stored.error)
@@ -498,7 +498,7 @@ def archived_detail(report_id:str,refs_offset:int=Query(0,ge=0),refs_limit:int=Q
 
 
 @router.get("/{owner}")
-def detail(owner:str,period:Period="week",offset:int=Query(0,ge=0),start_day:date|None=None,user=Depends(current_user)):
+def detail(owner:str,period:Period="week",offset:int=Query(0,ge=0),start_day:date|None=None,user=Depends(require_menu("audit"))):
     with engine.connect() as c:
         data=report_data(c,user,owner,period,start_day)
         from .recent import recent_summary
@@ -528,7 +528,7 @@ def detail(owner:str,period:Period="week",offset:int=Query(0,ge=0),start_day:dat
 
 
 @router.get("/{owner}/calls")
-def calls(owner:str,period:Period="week",page:int=Query(0,ge=0),start_day:date|None=None,user=Depends(current_user)):
+def calls(owner:str,period:Period="week",page:int=Query(0,ge=0),start_day:date|None=None,user=Depends(require_menu("audit"))):
     _,_,low,high=bounds(period,start_day=start_day)
     with engine.connect() as c:
         member(c,user,owner)
@@ -543,7 +543,7 @@ def calls(owner:str,period:Period="week",page:int=Query(0,ge=0),start_day:date|N
 
 
 @router.post("/{owner}/generate")
-def generate(owner:str,period:Period="week",start_day:date|None=None,questions_only:bool=False,user=Depends(admin)):
+def generate(owner:str,period:Period="week",start_day:date|None=None,questions_only:bool=False,user=Depends(require_menu("audit", legacy_readonly=True))):
     return generate_for_period(owner,period,start_day,user,questions_only=questions_only)
 
 

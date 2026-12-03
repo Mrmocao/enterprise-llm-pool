@@ -38,7 +38,7 @@ flowchart LR
 
 ## 运行与权限边界
 
-- **Web** 提供同源静态页面及 `/api/` 接口。登录使用 scrypt 校验密码，浏览器持有 12 小时的 HttpOnly 会话 Cookie，应用库存放令牌摘要。管理员可管理来源、身份和运营规则，查看者按工作室读取。TLS 反向代理部署可启用 `HG_SECURE_COOKIE=1`。[应用入口](../hengguan/hg/main.py) · [身份验证](../hengguan/hg/auth.py)
+- **Web** 提供同源静态页面及 `/api/` 接口。登录使用 scrypt 校验密码，浏览器持有 12 小时的 HttpOnly 会话 Cookie，应用库存放令牌摘要。服务端结合 `hg_users` 的角色与 `hg_user_menus` 的授权菜单检查接口访问。普通用户在授权菜单内跨工作室操作，查看者的查询另按工作室过滤。编辑菜单和修改密码都会在同一事务内撤销该账号的会话。TLS 反向代理部署可启用 `HG_SECURE_COOKIE=1`。[应用入口](../hengguan/hg/main.py) · [身份验证](../hengguan/hg/auth.py)
 - **Worker** 每轮完成后等待 60 秒。它采集启用的平台、核对昨日并滚动复查较早日期，每轮最多处理八个待重建的日期分组。运营规则和通知约每 15 分钟处理一次，周期总结使用单独的后台线程。Web 的 `/health` 检查应用库连接；判断数据新鲜度还需看平台水位、对账日期和 worker 日志。[调度入口](../hengguan/hg/worker.py)
 - **存储与密钥** 分开备份。MySQL 中保存来源事实、名册、绑定、归档、会话及运营配置。`HG_SECRET_KEY` 用于解密来源密码、已保存的模型 Key 和已提取的提问正文。配置外部总结模型后，生成任务会将处理后的证据文本发送到该端点。[应用库初始化](../hengguan/hg/db.py) · [模型配置](../hengguan/hg/llm_settings.py)
 

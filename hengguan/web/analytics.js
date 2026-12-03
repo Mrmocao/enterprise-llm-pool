@@ -2,6 +2,7 @@
 
 const metrics={cost:"使用金额",tokens:"Token 用量",requests:"请求数",active:"活跃人数"};
 function exportLink(){
+  if(!hasMenu("users"))return "";
   return '<a class="btn primary" href="/api/export.csv?'+esc(query().toString())+'">'+ic("download",15)+'导出 Key 明细</a>';
 }
 function filters(){
@@ -48,7 +49,7 @@ function trendsAndRankings(){
 }
 function overview(){
   const users=state.data.employee_rank;
-  return heading("查看模型池的用量变化与费用分布。",filters())+trendsAndRankings()+panel("用户费用排行",table(["员工","工号","工作室","请求数","Token","金额 USD"],users.map(e=>[esc(e.name),esc(e.emp_no),esc(e.studio||"待分配"),fmt(e.requests),tokenAmount(e.tokens),usd(e.cost)])),'<a class="link" href="#users">查看全部 ›</a>',"tablepanel");
+  return heading("查看模型池的用量变化与费用分布。",filters())+trendsAndRankings()+panel("用户费用排行",table(["员工","工号","工作室","请求数","Token","金额 USD"],users.map(e=>[esc(e.name),esc(e.emp_no),esc(e.studio||"待分配"),fmt(e.requests),tokenAmount(e.tokens),usd(e.cost)])),hasMenu("users")?'<a class="link" href="#users">查看全部 ›</a>':"","tablepanel");
 }
 function usage(){
   const d=state.data, map=new Map(d.heat.map(r=>[r.weekday+"-"+r.hour,r]));
@@ -158,7 +159,7 @@ function treeHtml(){
     if(!accounts.length)continue;
     const firstKey=accounts[0].keys[0];
     const open=state.opened.has("e"+e.id)||!!q;
-    const unassignedAction=e.emp_no?"":button("绑定工作室","unassignedBind",e.id,"link");
+    const unassignedAction=e.emp_no||!hasMenu("roster")?"":button("绑定工作室","unassignedBind",e.id,"link");
     rows.push([button((open?"▾ ":"▸ ")+e.name,"toggleNode","e"+e.id,"branch")+'<small class="sub">'+esc(e.emp_no)+'</small>'+trendIcon(firstKey.index,"employee",e.name)+unassignedAction,esc(e.emp_no?e.studio||"待分配":"待识别"),fmt(e.requests),tokenAmount(e.tokens),usd(e.cost)]);
     if(!open)continue;
     for(const a of accounts){
@@ -170,7 +171,7 @@ function treeHtml(){
   return table(["员工 / 平台账号 / Key","工作室 / 分组","请求数","Token","金额 USD"],rows);
 }
 function users(){
-  const actions=isAdmin()?button("处理未识别","unassignedPicker","","btn"):"";
+  const actions=hasMenu("roster")?button("处理未识别","unassignedPicker","","btn"):"";
   return heading("点击名称旁的「查看折线图」，可按天或小时核对消耗。",filters()+actions)+monitorPanel()+panel("员工与调用身份",'<div class="tools">'+input("search",state.search,"search",'aria-label="搜索员工或 Key" placeholder="搜索姓名、工号或 Key"')+select("sort","排序指标",[["cost","按费用排序"],["requests","按请求排序"],["tokens","按 Token 排序"]],state.sort)+'</div><div id="tree">'+treeHtml()+'</div>',"", "tablepanel");
 }
 async function analyticsAction(action,value){

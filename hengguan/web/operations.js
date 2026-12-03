@@ -41,9 +41,9 @@ async function showEvidence(empNo){
 
   const tools=[];
 
-  if(isAdmin() && r.status==="generated")tools.push(button(r.reviewed?"撤回复核":"确认已复核","review",empNo,"btn primary"));
+  if(canManageMenu("audit") && r.status==="generated")tools.push(button(r.reviewed?"撤回复核":"确认已复核","review",empNo,"btn primary"));
 
-  if(isAdmin() && r.status!=="generating" && r.questions && !r.reviewed)tools.push(button(r.status==="generated"?"重新生成":"生成摘要","generate",empNo));
+  if(canManageMenu("audit") && r.status!=="generating" && r.questions && !r.reviewed)tools.push(button(r.status==="generated"?"重新生成":"生成摘要","generate",empNo));
 
   drawer((r.name||empNo)+" · AI 使用周报",'<p class="sub">'+esc(state.data.week)+' · '+esc(statusText(r))+'</p><h3>本周主题</h3><p class="source-text">'+esc(summaryText(r.summary)||statusText(r))+'</p><p class="sub">'+esc(r.model||"")+(r.version?' · 版本 '+esc(r.version):'')+'</p>'+(r.error?'<p class="error">'+esc(r.error)+'</p>':'')+'<h3>去重提问与证据</h3>'+(evidence||empty("本周暂无可总结的提问"))+candidateView+'<div class="btns block-note">'+tools.join("")+'</div>');
 
@@ -131,7 +131,7 @@ function auditEmployeeRow(row){
   const summaryCell=summary
     ? '<div class="audit-summary-preview" tabindex="0"><span class="audit-summary-line"><b>'+label+' · </b>'+esc(titles)+'</span><div class="audit-summary-full" role="tooltip">'+esc(label)+'\n'+esc(summary)+(range?'\n'+esc(range):'')+'</div></div>'
     : '<span class="sub" role="status">'+esc(hint)+'</span>';
-  const action=isAdmin()&&eligible
+  const action=canManageMenu("audit")&&eligible
     ? '<button type="button" class="btn audit-generate" title="'+esc(actionHint)+'" data-action="listGenerate" data-value="'+esc(row.emp_no)+'" '+(busy?'disabled aria-busy="true"':'')+'>'+ (busy?'正在归纳…':'归纳总结 · LLM')+'</button>'
     : "";
   return '<div class="audit-employee-row"><div class="audit-employee">'+button(row.name||row.emp_no,"activityDetail",row.emp_no,"titlebtn")+
@@ -196,7 +196,7 @@ function recentUsageView(r,periodName){
 function audit(){
   const d=state.data;
   const tabs={week:"本周",month:"本月",day:"单日",last:"上周复核",history:"归档历史",questions:"去重提问"};
-  if(isAdmin())tabs.raw="原始提交";
+  if(canManageMenu("audit"))tabs.raw="原始提交";
   const periods=segments(tabs,state.auditPeriod,"auditPeriod");
   if(["raw","questions"].includes(state.auditPeriod))return recordSearchView(periods);
   if(state.auditPeriod==="last")return lastWeekAudit(periods);
@@ -389,25 +389,25 @@ async function activityCalls(page){
 function alerts(){
   const rows=state.data.rows;
   const body=rows.map(r=>'<div class="rowitem pair"><div><button class="titlebtn" data-action="alert" data-value="'+esc(r.id)+'">'+esc(r.label||r.kind)+'</button><p class="sub">'+esc(r.name||r.emp_no)+' · '+esc(r.at)+'</p></div>'+button(statusText(r)+" ›","alert",r.id,"link")+'</div>').join("");
-  return heading("核对观测值、历史基线和发生时段。",isAdmin()?'<a class="btn" href="#rules">配置触发规则</a>':"")+panel("异常事件",body||empty("当前范围暂无异常事件"),'<small>'+fmt(rows.filter(r=>r.status==="open").length)+' 条待处理</small>');
+  return heading("核对观测值、历史基线和发生时段。",hasMenu("rules")?'<a class="btn" href="#rules">配置触发规则</a>':"")+panel("异常事件",body||empty("当前范围暂无异常事件"),'<small>'+fmt(rows.filter(r=>r.status==="open").length)+' 条待处理</small>');
 }
 function alertDetail(id){
   const r=state.data.rows.find(r=>String(r.id)===id);
   const notifications={pending:"待投递",retry:"等待重试",sent:"已投递",off:"生成时关闭",sending:"投递中",partial:"部分送达",uncertain:"投递结果待核查"};
   const mailState=(state.data.email_enabled?"已启用":"已关闭")+" · "+(notifications[r.notification]||r.notification||"暂无投递");
-  const commands=isAdmin()?["confirmed","false_positive","open"].filter(s=>s!==r.status).map(s=>button(({confirmed:"确认处理",false_positive:"标记误报",open:"重新打开"})[s],"alertState",s)).join(""):"";
+  const commands=canManageMenu("alerts")?["confirmed","false_positive","open"].filter(s=>s!==r.status).map(s=>button(({confirmed:"确认处理",false_positive:"标记误报",open:"重新打开"})[s],"alertState",s)).join(""):"";
   drawer(r.label||r.kind,'<p class="sub">'+esc(r.name||r.emp_no)+' · '+esc(r.studio||"待分配")+'</p>'+table(["项目","记录"],[["发生时间",esc(r.at)],["观测值",r.unit==="USD"?usd(r.observed):fmt(r.observed)+" "+esc(r.unit)],["基线",r.unit==="USD"?usd(r.baseline):fmt(r.baseline)+" "+esc(r.unit)],["模型",esc(r.model||"—")],["状态",esc(statusText(r))],["邮件提醒",esc(mailState)]])+'<div class="btns block-note">'+commands+'</div>');
   $("#inside").dataset.alertId=id;
 }
 function reports(){
   const d=state.data;
-  return heading("按近七日费用外推月底支出，查看上周工作主题。")+'<div class="cols">'+panel("月底费用预测",'<div class="big">'+usd(d.forecast)+'</div><p class="sub">本月已发生 '+usd(d.spent)+'，近 7 日日均 '+usd(d.daily_average)+'，本月剩余 '+fmt(d.remaining_days)+' 天。</p><div class="budget"><span style="width:'+Math.min(100,num(d.budget_percent))+'%"></span></div><div class="pair"><small>预计使用预算 '+num(d.budget_percent).toFixed(1)+'%</small><b>预算 '+usd(d.budget)+'</b></div>')+panel("周报复核进度",'<div class="big">'+fmt(d.reviewed)+' <small>/ '+fmt(d.total)+'</small></div><p class="sub">'+esc(d.week)+'</p><a class="link" href="#audit">打开复核队列 ›</a>')+'</div>'+panel("用户周总结",d.rows.length?d.rows.map(r=>'<div class="rowitem pair"><div><b>'+esc(r.name||r.emp_no)+'</b><p class="sub">'+esc(summaryText(r.summary).slice(0,180)||statusText(r))+'</p></div>'+button("查看周报","evidence",r.emp_no,"link")+'</div>').join(""):empty());
+  return heading("按近七日费用外推月底支出，查看上周工作主题。")+'<div class="cols">'+panel("月底费用预测",'<div class="big">'+usd(d.forecast)+'</div><p class="sub">本月已发生 '+usd(d.spent)+'，近 7 日日均 '+usd(d.daily_average)+'，本月剩余 '+fmt(d.remaining_days)+' 天。</p><div class="budget"><span style="width:'+Math.min(100,num(d.budget_percent))+'%"></span></div><div class="pair"><small>预计使用预算 '+num(d.budget_percent).toFixed(1)+'%</small><b>预算 '+usd(d.budget)+'</b></div>')+panel("周报复核进度",'<div class="big">'+fmt(d.reviewed)+' <small>/ '+fmt(d.total)+'</small></div><p class="sub">'+esc(d.week)+'</p>'+(hasMenu("audit")?'<a class="link" href="#audit">打开复核队列 ›</a>':""))+'</div>'+panel("用户周总结",d.rows.length?d.rows.map(r=>'<div class="rowitem pair"><div><b>'+esc(r.name||r.emp_no)+'</b><p class="sub">'+esc(summaryText(r.summary).slice(0,180)||statusText(r))+'</p></div>'+(hasMenu("audit")?button("查看周报","evidence",r.emp_no,"link"):"")+'</div>').join(""):empty());
 }
 function rules(){
   const values=state.data;
   const numberField=(name,label,min,max,step="1")=>field(label,input(name,values[name],"number",'required min="'+min+'" max="'+max+'" step="'+step+'"'));
   const rule=(title,explanation,fields,control="")=>'<section class="rule-row"><div class="rule-description"><div class="rule-heading"><h2>'+title+'</h2>'+control+'</div><p class="sub">'+explanation+'</p></div><div class="rule-fields">'+fields.join("")+'</div></section>';
-  return heading("按北京时间检测已结束的小时。阈值保存后，在下一轮检测时生效。",'<a class="link" href="#alerts">查看异常事件 ›</a>')
+  return heading("按北京时间检测已结束的小时。阈值保存后，在下一轮检测时生效。",hasMenu("alerts")?'<a class="link" href="#alerts">查看异常事件 ›</a>' : "")
     +'<form data-form="rules" class="panel formgrid rule-sheet">'
     +rule("小时请求突增","同一员工连续两小时同时满足两项阈值，在第二小时触发。",[
       numberField("min_requests","绝对阈值 · 每小时请求数（次）",1,1000000),

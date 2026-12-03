@@ -1,10 +1,13 @@
 """Application-owned storage. Source adapters open their own read-only connections."""
+import json
 import os
 from pathlib import Path
 import tempfile
 
 from cryptography.fernet import Fernet
 from dotenv import load_dotenv
+import sqlalchemy as sa
+from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from sqlalchemy import MetaData, create_engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy import event
@@ -62,3 +65,18 @@ if url.get_backend_name() == "sqlite":
         connection.execute("PRAGMA busy_timeout=20000")
 metadata = MetaData()
 
+
+
+class JsonText(sa.TypeDecorator):
+    """SQLAlchemy keeps JSON conversion for MySQL servers predating native JSON."""
+    impl = MEDIUMTEXT
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":")) if value is not None else None
+
+    def process_result_value(self, value, dialect):
+        return json.loads(value) if value is not None else None
+
+
+json_field = sa.JSON().with_variant(JsonText(), "mysql")

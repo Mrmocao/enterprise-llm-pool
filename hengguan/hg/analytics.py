@@ -8,7 +8,7 @@ from typing import Literal
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from .auth import current_user
+from .auth import current_user, require_menu, check_menus
 from .db import engine
 from .identity import employees, ownership
 from . import daily as daily_rollup
@@ -45,7 +45,7 @@ def query_rows(c,low,high,user,platform_id="",studio="",period=True):
     else:
         dims.extend([f.c.platform_id,f.c.user_id,f.c.key_id])
     query=sa.select(*dims,sa.func.sum(f.c.requests).label("requests"),sa.func.sum(f.c.tokens).label("tokens"),sa.func.sum(f.c.cost).label("cost")).select_from(joined)
-    if user["role"]!="admin":
+    if user["role"] == "viewer":
         query=query.where(employees.c.studio==user["studio"])
     if platform_id:
         query=query.where(f.c.platform_id==platform_id)
@@ -111,7 +111,7 @@ def month_window(month):
 def monthly(c,month,user,today,platform_ids):
     first,end=month_window(month)
     member_query=sa.select(employees)
-    if user["role"]!="admin":
+    if user["role"] == "viewer":
         member_query=member_query.where(employees.c.studio==user["studio"])
     people={r.emp_no:dict(emp_no=r.emp_no,name=r.name,studio=r.studio,keys=[],**tally()) for r in c.execute(member_query)}
     total=unknown=0
@@ -151,7 +151,7 @@ def monthly(c,month,user,today,platform_ids):
     verified=sum(all((pid,first+i*DAY) in checked for pid in platform_ids) for i in range(expected)) if platform_ids else 0
     # Report the observed date span AND days reconciled, including zero-traffic days.
     time_range=sa.select(sa.func.min(usage.c.at),sa.func.max(usage.c.at)).where(usage.c.at>=midnight(first),usage.c.at<midnight(end))
-    if user["role"]!="admin":
+    if user["role"] == "viewer":
         f,_,_=ownership(usage)
         time_range=time_range.select_from(f).where(employees.c.studio==user["studio"])
     early,late=c.execute(time_range).one()
@@ -170,7 +170,7 @@ def monthly(c,month,user,today,platform_ids):
 
 def list_months(c,user):
     q=sa.select(sa.func.min(usage.c.at),sa.func.max(usage.c.at))
-    if user["role"]!="admin":
+    if user["role"] == "viewer":
         j,_,_=ownership(usage)
         q=q.select_from(j).where(employees.c.studio==user["studio"])
     lo,hi=c.execute(q).one()
@@ -238,7 +238,7 @@ def aggregate(table, dims, within):
 
 
 def studio_scope(query, user, studio):
-    if user["role"] != "admin":
+    if user["role"] == "viewer":
         query = query.where(employees.c.studio==user["studio"])
     if studio:
         query = query.where(employees.c.studio==("" if studio=="__none__" else studio))
@@ -254,7 +254,7 @@ def usage_charts(conn, days, user, platform_id, studio, today):
     for _,table,within in page_slices(conn,midnight(today-(days-1)*DAY),midnight(today+DAY),platform_id):
         stamp = table.c.at if table is hourly else hour(conn,table.c.at)
         query = aggregate(table,[stamp.label("stamp"),table.c.model],within)
-        if user["role"]!="admin" or studio:
+        if user["role"] == "viewer" or studio:
             joined,_,_ = ownership(table)
             query = studio_scope(query.select_from(joined),user,studio)
         for row in conn.execute(query):
@@ -294,7 +294,7 @@ def user_keys(conn, days, user, platform_id, studio, names, today):
 
 @router.get("/dashboard/key-hours")
 def key_hours(platform_id:str, days:int=7, user_id:int|None=None, key_id:int|None=None,
-              group_name:str|None=None, studio:str="", user=Depends(current_user)):
+              group_name:str|None=None, studio:str="", user=Depends(require_menu("users"))):
     if days not in (7,14,30) or not platform_id:
         raise HTTPException(422,"平台或周期无效")
     today = datetime.now(CST).date()
@@ -315,7 +315,7 @@ def key_hours(platform_id:str, days:int=7, user_id:int|None=None, key_id:int|Non
 
 
 @router.get("/dashboard/day-models")
-def day_models(day:date, platform_id:str="", studio:str="", user=Depends(current_user)):
+def day_models(day:date, platform_id:str="", studio:str="", user=Depends(require_menu("overview", "usage"))):
     with engine.connect() as conn:
         models = defaultdict(tally)
         for row in query_rows(conn,midnight(day),midnight(day+DAY),user,platform_id,studio,period=False):
@@ -325,6 +325,10 @@ def day_models(day:date, platform_id:str="", studio:str="", user=Depends(current
 
 @router.get("/dashboard")
 def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:Literal["all","overview","usage","monthly","charts","users"]="all",user=Depends(current_user)):
+    # Legacy aggregate sections also return individual Key details.
+    required = {"all": ("overview", "usage", "monthly", "users"), "usage": ("usage", "users"),
+                "charts": ("usage",)}.get(section, (section,))
+    check_menus(user, *required)
     if days not in (7,14,30):
         raise HTTPException(422,"周期无效")
     today=datetime.now(CST).date()
@@ -332,11 +336,11 @@ def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:L
         if section in ("overview","charts","users"):
             daily_rollup.consistent_snapshot(c)
         pquery=sa.select(platforms.c.id,platforms.c.name)
-        if user["role"]!="admin":
+        if user["role"] == "viewer":
             from .identity import bindings
             pquery=pquery.where(platforms.c.id.in_(sa.select(bindings.c.platform_id).join(employees,bindings.c.emp_no==employees.c.emp_no).where(employees.c.studio==user["studio"])))
         names=dict(c.execute(pquery).tuples().all())
-        studios=(list(c.execute(sa.select(employees.c.studio).distinct().order_by(employees.c.studio)).scalars()) if user["role"]=="admin" else [user["studio"]])
+        studios=(list(c.execute(sa.select(employees.c.studio).distinct().order_by(employees.c.studio)).scalars()) if user["role"] != "viewer" else [user["studio"]])
         out=dict(platforms=[dict(id=k,name=v) for k,v in names.items()],studios=studios)
         if section=="overview":
             out.update(overview_window(c,days,user,platform_id,studio,today))
@@ -353,7 +357,7 @@ def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:L
     return out
 
 @router.get("/export.csv")
-def export(days:int=Query(7),platform_id:str="",studio:str="",user=Depends(current_user)):
+def export(days:int=Query(7),platform_id:str="",studio:str="",user=Depends(require_menu("users"))):
     if days not in (7,14,30):
         raise HTTPException(422,"周期无效")
     entries=dashboard(days,platform_id,studio,"","users",user)["keys"]

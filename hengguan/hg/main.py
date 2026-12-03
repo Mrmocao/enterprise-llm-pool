@@ -49,7 +49,7 @@ def migrate():
 @asynccontextmanager
 async def lifespan(_):
     if setup_mode:
-        metadata.create_all(engine,tables=[auth.users,auth.sessions,auth.attempts])
+        metadata.create_all(engine,tables=[auth.users,auth.menu_access,auth.sessions,auth.attempts])
         with engine.begin() as c:
             c.exec_driver_sql("BEGIN IMMEDIATE")
             auth.bootstrap_admin(c)
@@ -95,7 +95,7 @@ app.add_api_route("/v1/chat/completions",guard_chat,methods=["POST"])
 app.add_api_route("/connection-info",connection_info,methods=["GET"])
 
 @app.get("/api/simulator")
-def simulator_info(request: Request, _=Depends(auth.admin)):
+def simulator_info(request: Request, _=Depends(auth.require_menu("simulator"))):
     base=os.getenv("SUB2_PUBLIC_BASE_URL") or str(request.base_url).rstrip("/")
     base=base.rstrip("/").removesuffix("/v1")
     key_name = "SUB2_GUARD_KEY" if "SUB2_GUARD_KEY" in os.environ else "SUB2_MOCK_KEY"
@@ -103,7 +103,7 @@ def simulator_info(request: Request, _=Depends(auth.admin)):
             "auth":f"填写部署配置中的 {key_name}" if guard_key() else "留空"}
 
 @app.post("/api/simulator")
-async def simulator(request: Request, guard: bool=False, _=Depends(auth.admin)):
+async def simulator(request: Request, guard: bool=False, _=Depends(auth.require_menu("simulator"))):
     # The default is the actual registered ASGI endpoint. An independently
     # deployed moderation service may instead be exercised over HTTP.
     endpoint=os.getenv("HG_SIMULATOR_BASE_URL","").rstrip("/").removesuffix("/v1")

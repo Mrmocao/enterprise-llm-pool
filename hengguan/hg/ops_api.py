@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from . import ops
-from .auth import admin, current_user
+from .auth import check_menus, require_menu
 from .db import engine
 
 router = APIRouter(prefix="/api")
@@ -64,40 +64,44 @@ def target_week(week):
 
 
 @router.get("/settings")
-def settings(_=Depends(admin)):
+def settings(user=Depends(require_menu("settings"))):
     with engine.connect() as conn:
-        return ops.config(conn)
+        values = ops.config(conn)
+        if "rules" in user.get("menus", ()) or user["role"] == "admin":
+            return values
+        return {key: values[key] for key in BudgetSettings.model_fields}
 
 
 @router.put("/settings")
-def put_settings(data: Settings, _=Depends(admin)):
+def put_settings(data: Settings, user=Depends(require_menu("settings"))):
+    check_menus(user, "rules")
     with engine.begin() as conn:
         return ops.save_config(conn, data.saved_fields())
 
 
 @router.get("/rules", response_model=AlertRules)
-def alert_rules(_=Depends(admin)):
+def alert_rules(_=Depends(require_menu("rules"))):
     with engine.connect() as conn:
         values=ops.config(conn)
         return {k:values[k] for k in AlertRules.model_fields}
 
 
 @router.put("/rules", response_model=AlertRules)
-def put_rules(data: AlertRules, _=Depends(admin)):
+def put_rules(data: AlertRules, _=Depends(require_menu("rules"))):
     with engine.begin() as conn:
         values=ops.save_config(conn,data.saved_fields())
         return {k:values[k] for k in AlertRules.model_fields}
 
 
 @router.put("/settings/budget")
-def put_budget(data: BudgetSettings, _=Depends(admin)):
+def put_budget(data: BudgetSettings, _=Depends(require_menu("settings"))):
     with engine.begin() as conn:
         ops.save_config(conn,data.model_dump())
     return data
 
 
 @router.get("/audit")
-def audit(week: date | None = None, user=Depends(current_user),limit:int|None=Query(None,ge=1,le=100),
+def audit(week: date | None = None, user=Depends(require_menu("audit")),limit:int|None=Query(None,ge=1,le=100),
           after:str="", review:Literal["all","pending","reviewed"]="all"):
     week = target_week(week)
     with engine.connect() as conn:
@@ -122,7 +126,7 @@ def audit(week: date | None = None, user=Depends(current_user),limit:int|None=Qu
 
 
 @router.get("/audit/{emp_no}")
-def audit_detail(emp_no: str, week: date | None = None, user=Depends(current_user)):
+def audit_detail(emp_no: str, week: date | None = None, user=Depends(require_menu("audit"))):
     with engine.connect() as conn:
         result = ops.weekly_rows(conn, user, target_week(week), emp_no)
         if not result:
@@ -131,7 +135,7 @@ def audit_detail(emp_no: str, week: date | None = None, user=Depends(current_use
 
 
 @router.post("/audit/{emp_no}/generate", status_code=202)
-def generate(emp_no: str, background: BackgroundTasks, week: date | None = None, _=Depends(admin)):
+def generate(emp_no: str, background: BackgroundTasks, week: date | None = None, _=Depends(require_menu("audit", legacy_readonly=True))):
     week = target_week(week)
     try:
         with engine.begin() as conn:
@@ -147,7 +151,7 @@ def generate(emp_no: str, background: BackgroundTasks, week: date | None = None,
 
 
 @router.post("/audit/{emp_no}/review")
-def review(emp_no: str, data: Review, week: date | None = None, user=Depends(admin)):
+def review(emp_no: str, data: Review, week: date | None = None, user=Depends(require_menu("audit", legacy_readonly=True))):
     week = target_week(week)
     with engine.begin() as conn:
         key = ops.gen_key(week, emp_no)
@@ -165,13 +169,13 @@ def review(emp_no: str, data: Review, week: date | None = None, user=Depends(adm
 
 
 @router.get("/alerts")
-def list_alerts(user=Depends(current_user)):
+def list_alerts(user=Depends(require_menu("alerts"))):
     with engine.connect() as conn:
         return {"rows": ops.alert_rows(conn, user), "email_enabled": ops.config(conn)["email_enabled"]}
 
 
 @router.post("/alerts/{alert_id}")
-def set_alert(alert_id: str, data: Disposition, user=Depends(admin)):
+def set_alert(alert_id: str, data: Disposition, user=Depends(require_menu("alerts", legacy_readonly=True))):
     with engine.begin() as conn:
         res = conn.execute(ops.alerts.update().where(ops.alerts.c.id == alert_id)
                            .values(status=data.status, processed_by=user["username"]))
@@ -181,7 +185,7 @@ def set_alert(alert_id: str, data: Disposition, user=Depends(admin)):
 
 
 @router.get("/reports")
-def reports(user=Depends(current_user)):
+def reports(user=Depends(require_menu("reports"))):
     week = ops.last_week()
     with engine.connect() as conn:
         result = ops.forecast(conn, user)

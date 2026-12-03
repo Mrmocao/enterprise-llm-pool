@@ -5,7 +5,7 @@ from typing import Literal
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from .auth import admin, current_user
+from .auth import require_menu
 from .db import engine
 from .identity import employees, ownership
 from .prompt_results import results
@@ -26,7 +26,7 @@ def grouped_results(user, username="", key_name=""):
     groups = sa.select(one_owner.label("owner"), sa.func.min(r.id).label("id"),
         sa.func.sum(r.repeat_count).label("used_times"), sa.func.min(r.first_at).label("first_at"),
         sa.func.max(r.last_at).label("last_at")).select_from(join)
-    if user["role"] != "admin":
+    if user["role"] == "viewer":
         groups = groups.where(employees.c.studio == user["studio"])
         groups = groups.group_by(owner)
     for column,value in ((r.username,username),(r.api_key_name,key_name)):
@@ -39,7 +39,7 @@ def grouped_results(user, username="", key_name=""):
 
 
 @router.get("/questions")
-def questions(q: str = Query("", max_length=160), offset: int = Query(0, ge=0), user=Depends(current_user),
+def questions(q: str = Query("", max_length=160), offset: int = Query(0, ge=0), user=Depends(require_menu("audit")),
               username: str = "", key_name: str = "", limit:int=Query(PAGE,ge=1,le=100)):
     stmt = grouped_results(user,username,key_name)
     term = q.strip().casefold()
@@ -67,16 +67,16 @@ def questions(q: str = Query("", max_length=160), offset: int = Query(0, ge=0), 
                     break
         finally:
             stream.close()
-        if not rows and not any((term,offset,username,key_name)) and user["role"]=="admin":
+        if not rows and not any((term,offset,username,key_name)) and user["role"] != "viewer":
             return {"rows":[],"more":False,"empty_reason":"暂未采集到符合提取规则的提问。可在平台管理查看提问采集进度。"}
     return {"rows":rows[:limit],"more":len(rows)>limit}
 
 
 @router.get("/questions/{result_id}")
-def question(result_id: str, user=Depends(current_user)):
+def question(result_id: str, user=Depends(require_menu("audit"))):
     join, owner, _ = ownership(results)
     stmt = sa.select(results.c.text).select_from(join).where(results.c.id==result_id)
-    if user["role"]!="admin":
+    if user["role"] == "viewer":
         stmt=stmt.where(employees.c.studio==user["studio"])
     with engine.connect() as c:
         text=c.scalar(stmt)
@@ -86,7 +86,7 @@ def question(result_id: str, user=Depends(current_user)):
 
 
 @router.get("/platforms")
-def platforms(user=Depends(admin)):
+def platforms(user=Depends(require_menu("audit", legacy_readonly=True))):
     with engine.connect() as c:
         rows=c.execute(sa.select(source.platforms.c.id,source.platforms.c.name).order_by(source.platforms.c.name))
         return {"items":[dict(row._mapping) for row in rows]}
@@ -95,7 +95,7 @@ def platforms(user=Depends(admin)):
 @router.get("/raw/{pid}")
 def raw_records(pid: str, day: date, q: str = Query("", max_length=160),
                 before: int | None = Query(None, gt=0), scope: Literal["all","identity","body"]="all",
-                user=Depends(admin),limit:int=Query(PAGE,ge=1,le=100)):
+                user=Depends(require_menu("audit", legacy_readonly=True)),limit:int=Query(PAGE,ge=1,le=100)):
     low,high=source.bounds(day)
     conditions=["e.created_at >= %(low)s", "e.created_at < %(high)s"]
     params={"low":low,"high":high}
@@ -146,7 +146,7 @@ def raw_records(pid: str, day: date, q: str = Query("", max_length=160),
 
 
 @router.get("/raw/{pid}/{event_id}")
-def raw_record(pid: str, event_id: int, user=Depends(admin)):
+def raw_record(pid: str, event_id: int, user=Depends(require_menu("audit", legacy_readonly=True))):
     try:
         with source.open_source(source.get_platform(pid)) as pg:
             row=pg.execute("""SELECT id::text AS id, user_id, api_key_id, created_at AS at,

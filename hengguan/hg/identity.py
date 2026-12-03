@@ -7,11 +7,11 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import Table, Column, String, BigInteger, select, func, and_
 
-from .auth import admin
+from .auth import require_menu
 from .db import metadata, engine
 from .source import accounts, source_keys, platforms
 
-router = APIRouter(prefix="/api", dependencies=[Depends(admin)])
+router = APIRouter(prefix="/api", dependencies=[Depends(require_menu("roster"))])
 employees = Table("employees", metadata, Column("emp_no", String(60), primary_key=True),
                   Column("name", String(120), nullable=False), Column("studio", String(100), nullable=False, default=""))
 bindings = Table("identity_bindings", metadata, Column("platform_id", String(64), primary_key=True),

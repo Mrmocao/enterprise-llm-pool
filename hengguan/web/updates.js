@@ -43,7 +43,7 @@ function displayUpdateBadge(data) {
 }
 let checkingUpdateStatus = false;
 setInterval(async () => {
-  if(checkingUpdateStatus || document.hidden || !isAdmin()) return;
+  if(checkingUpdateStatus || document.hidden || !hasMenu("updates")) return;
   if(state.page !== "updates" && Date.now() - badgeCheckedAt < 60000) return;
   badgeCheckedAt = Date.now();
   const sequence = state.seq;

@@ -5,9 +5,9 @@ import sqlalchemy as sa
 from sqlalchemy.engine import URL
 
 from . import db
-from .auth import admin
+from .auth import require_menu
 
-router = APIRouter(prefix="/api/database", dependencies=[Depends(admin)])
+router = APIRouter(prefix="/api/database", dependencies=[Depends(require_menu("database"))])
 
 
 class Connection(BaseModel):

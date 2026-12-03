@@ -100,7 +100,7 @@ async function showArchive(id,requestedOffset=0){
   const prev=offset>0?button("上一页证据","archiveRefs",Math.max(0,offset-limit)):"";
   const next=offset+limit<total?button("下一页证据","archiveRefs",offset+limit):"";
   const evidencePage=total?'<p class="hint">证据 '+(offset+1)+'–'+Math.min(offset+limit,total)+' / '+total+'</p>'+evidence+'<div class="btns">'+prev+next+'</div>':"";
-  const retry=isAdmin()&&row.state==="failed"?button("重试生成","archiveRetry",id):"";
+  const retry=canManageMenu("audit")&&row.state==="failed"?button("重试生成","archiveRetry",id):"";
   const basis=archiveBasis[row.basis]||"归档总结";
   const range=evidenceDates(row);
   drawer((row.name||row.owner)+" · "+({week:"周报归档",month:"月报归档",day:"单日总结归档"})[row.period],

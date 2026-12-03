@@ -18,7 +18,7 @@ def iso(at):
 def selected(user,owner=None,low=None,high=None):
     joined,emp,_=ownership(p)
     where=[emp.is_not(None)]
-    if user["role"]!="admin":
+    if user["role"] == "viewer":
         where.append(employees.c.studio==user["studio"])
     if owner is not None:
         where.append(emp==owner)

@@ -10,10 +10,10 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .auth import admin
+from .auth import require_menu
 from .db import config_dir
 
-router = APIRouter(prefix="/api/updates", dependencies=[Depends(admin)])
+router = APIRouter(prefix="/api/updates", dependencies=[Depends(require_menu("updates"))])
 directory = config_dir / "updates"
 
 

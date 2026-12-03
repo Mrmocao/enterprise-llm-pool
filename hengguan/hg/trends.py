@@ -6,7 +6,7 @@ import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException
 
 from .analytics import CST, DAY, OFFSET, midnight, tally, add
-from .auth import current_user
+from .auth import check_menus, require_menu
 from .db import engine
 from .identity import bindings, employees, ownership
 from .rollup import hourly, built
@@ -18,7 +18,7 @@ HOUR = timedelta(hours=1)
 
 def allowed_platforms(conn, user, platform_id):
     q = sa.select(platforms.c.id)
-    if user["role"] != "admin":
+    if user["role"] == "viewer":
         visible = sa.select(bindings.c.platform_id).join(
             employees, bindings.c.emp_no == employees.c.emp_no
         ).where(employees.c.studio == user["studio"])
@@ -88,10 +88,10 @@ def series(conn, user, now, days, grain, day, platform_id="", studio="", emp_no=
     h = hourly.c
     stmt = sa.select(h.at, sa.func.sum(h.tokens).label("tokens"),
                      sa.func.sum(h.cost).label("cost"), sa.func.sum(h.requests).label("requests"))
-    if emp_no or unassigned or studio or user["role"] != "admin":
+    if emp_no or unassigned or studio or user["role"] == "viewer":
         joined, owner, _ = ownership(hourly)
         stmt = stmt.select_from(joined)
-        if user["role"] != "admin":
+        if user["role"] == "viewer":
             stmt = stmt.where(employees.c.studio == user["studio"])
         if studio:
             stmt = stmt.where(employees.c.studio == ("" if studio == "__none__" else studio))
@@ -143,7 +143,9 @@ def series(conn, user, now, days, grain, day, platform_id="", studio="", emp_no=
 def usage_trend(days: int = 7, grain: Literal["day", "hour"] = "day", day: date | None = None,
                 platform_id: str = "", studio: str = "", emp_no: str = "", user_id: int | None = None,
                 key_id: int | None = None, unassigned: bool = False, group_name: str | None = None, without_key: bool = False,
-                compare: bool = False, user=Depends(current_user)):
+                compare: bool = False, user=Depends(require_menu("usage", "users"))):
+    if emp_no or user_id is not None or key_id is not None or unassigned or group_name is not None or without_key:
+        check_menus(user, "users")
     with engine.connect() as conn:
         return series(conn, user, datetime.now(CST), days, grain, day, platform_id, studio,
                       emp_no, user_id, key_id, unassigned, group_name, without_key, compare)

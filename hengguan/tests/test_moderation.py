@@ -14,7 +14,7 @@ def api(monkeypatch):
     monkeypatch.delenv("SUB2_GUARD_KEY", raising=False)
     monkeypatch.setattr(moderation, "API_KEY", "local-contract-token")
     monkeypatch.setattr(main, "API_KEY", "local-contract-token")
-    monkeypatch.setitem(main.app.dependency_overrides, auth.admin,
+    monkeypatch.setitem(main.app.dependency_overrides, auth.current_user,
                         lambda: {"username":"test", "role":"admin", "studio":""})
     return TestClient(main.app)
 

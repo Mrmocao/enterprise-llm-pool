@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from . import ops
-from .auth import admin
+from .auth import require_menu
 from .db import ROOT, engine, secret_box
 from .source import upsert
 
@@ -116,12 +116,12 @@ def proposed(config, data):
 
 
 @router.get("")
-def get_config(_=Depends(admin)):
+def get_config(_=Depends(require_menu("settings"))):
     return public(runtime())
 
 
 @router.put("")
-def save(data: ModelSettings, _=Depends(admin)):
+def save(data: ModelSettings, _=Depends(require_menu("settings"))):
     with engine.begin() as c:
         read_value(c, CONNECTION, lock=True)
         current = runtime(c)
@@ -138,7 +138,7 @@ def save(data: ModelSettings, _=Depends(admin)):
 
 
 @router.put("/skill")
-def save_skill(data: SkillChange, _=Depends(admin)):
+def save_skill(data: SkillChange, _=Depends(require_menu("settings"))):
     with engine.begin() as c:
         read_value(c, PROMPT, lock=True)
         if runtime(c)["skill_hash"] != data.previous_hash:
@@ -148,7 +148,7 @@ def save_skill(data: SkillChange, _=Depends(admin)):
 
 
 @router.post("/test")
-def test_connection(data: ModelSettings, _=Depends(admin)):
+def test_connection(data: ModelSettings, _=Depends(require_menu("settings"))):
     config = proposed(runtime(), data)
     if not (config["model"] and config["base_url"]):
         raise HTTPException(422, "请填写服务地址和模型名")

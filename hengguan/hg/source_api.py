@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .auth import admin
+from .auth import require_menu
 from .source import save_platform, list_platforms, connection_test, collect, reconcile, SourceError
 
 router = APIRouter()
@@ -41,18 +41,18 @@ def fail(exc):
     raise HTTPException(500, "操作失败")
 
 @router.get("/api/platforms")
-def get_platforms(_user=Depends(admin)):
+def get_platforms(_user=Depends(require_menu("platforms"))):
     return {"items": list_platforms()}
 
 @router.post("/api/platforms")
-def create_platform(data: PlatformIn, _user=Depends(admin)):
+def create_platform(data: PlatformIn, _user=Depends(require_menu("platforms"))):
     try:
         return {"id": save_platform(data.model_dump(exclude_none=True))}
     except Exception as exc:
         fail(exc)
 
 @router.patch("/api/platforms/{pid}")
-def update_platform(pid: str, data: PlatformPatch, _user=Depends(admin)):
+def update_platform(pid: str, data: PlatformPatch, _user=Depends(require_menu("platforms"))):
     try:
         save_platform(data.model_dump(exclude_none=True), pid)
         return {"id": pid}
@@ -60,14 +60,14 @@ def update_platform(pid: str, data: PlatformPatch, _user=Depends(admin)):
         fail(exc)
 
 @router.post("/api/platforms/{pid}/test")
-def test_platform(pid: str, _user=Depends(admin)):
+def test_platform(pid: str, _user=Depends(require_menu("platforms"))):
     try:
         return connection_test(pid)
     except Exception as exc:
         fail(exc)
 
 @router.post("/api/platforms/{pid}/collect")
-def collect_platform(pid: str, data: CollectIn | None = None, _user=Depends(admin)):
+def collect_platform(pid: str, data: CollectIn | None = None, _user=Depends(require_menu("platforms"))):
     try:
         args = (data or CollectIn()).model_dump()
         return collect(pid, **args)
@@ -75,7 +75,7 @@ def collect_platform(pid: str, data: CollectIn | None = None, _user=Depends(admi
         fail(exc)
 
 @router.get("/api/platforms/{pid}/reconcile")
-def reconcile_platform(pid: str, day: date, _user=Depends(admin)):
+def reconcile_platform(pid: str, day: date, _user=Depends(require_menu("platforms"))):
     try:
         return reconcile(pid, day)
     except Exception as exc:
@@ -83,7 +83,7 @@ def reconcile_platform(pid: str, day: date, _user=Depends(admin)):
 
 
 @router.post("/api/platforms/{pid}/prompt-scope/automatic")
-def automatic_prompt_scope(pid: str, _user=Depends(admin)):
+def automatic_prompt_scope(pid: str, _user=Depends(require_menu("platforms"))):
     """Switch a previously selected list of snapshot pairs to automatic collection."""
     from .db import engine
     from .prompt_extract import targets

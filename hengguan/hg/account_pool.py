@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import mysql
 from fastapi import APIRouter, Depends
 
-from .auth import admin
+from .auth import require_menu
 from .db import engine, metadata
 from . import source
 
@@ -165,7 +165,7 @@ def refresh(pid):
 
 
 @router.get("/api/accountPool")
-def report(user=Depends(admin)):
+def report(user=Depends(require_menu("accountPool"))):
     p, s = source.platforms, snapshots
     stmt = sa.select(p.c.id,p.c.name,p.c.enabled,s.c.updated_at,s.c.error,s.c.payload).select_from(
         p.outerjoin(s,p.c.id==s.c.platform_id)).order_by(p.c.id)

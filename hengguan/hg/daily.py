@@ -152,7 +152,7 @@ def overview_rows(conn, first, last, user, platform_id, studio):
         facts = query.subquery()
         joined = facts.outerjoin(employees,employees.c.emp_no==facts.c.emp_no)
         scoped = sa.select(facts,employees.c.name,employees.c.studio).select_from(joined)
-        if user["role"]!="admin":
+        if user["role"] == "viewer":
             scoped = scoped.where(employees.c.studio==user["studio"])
         if studio:
             scoped = scoped.where(employees.c.studio==("" if studio=="__none__" else studio))

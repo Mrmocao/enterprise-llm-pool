@@ -1,13 +1,16 @@
 "use strict";
-const managementPages=["accountPool","platforms","roster","simulator","rules","database","settings","updates"];
-const views={accountPool:accountPoolPage,updates:updatesPage,overview,usage,monthly,users,audit,alerts,reports,platforms,roster,simulator,rules,database,settings};
+const managementPages=["consoleUsers","accountPool","platforms","roster","simulator","rules","database","settings","updates"];
+const views={consoleUsers:consoleUsersPage,accountPool:accountPoolPage,updates:updatesPage,overview,usage,monthly,users,audit,alerts,reports,platforms,roster,simulator,rules,database,settings};
 function sideNav(){
   const group=items=>items.map(key=>'<a class="nav" title="'+pages[key][0]+'" href="#'+key+'" '+(state.page===key?'aria-current="page"':'')+'>'+ic(pages[key][1])+'<span>'+pages[key][0]+'</span></a>').join("");
-  const navigation=state.me.setup
-    ? '<div class="navcap">首次配置</div>'+group(["database","updates"])
-    : '<div class="navcap">工作台</div>'+group(["overview","usage","monthly","users"])+'<div class="navcap">审计与运营</div>'+group(["audit","alerts","reports"])+(isAdmin()?'<div class="navcap">管理</div>'+group(managementPages):'');
-  $("#side").innerHTML='<div class="brand"><div class="logo">'+ic("logo",26)+'</div><div><strong>锦鲤AI中控台</strong><small>'+(isAdmin()?'<a href="#updates" aria-label="版本与更新">v'+esc(deployment.version || document.querySelector('meta[name="application-version"]').content)+'<span data-version-notice>'+availableUpdate+'</span></a>':'v'+esc(deployment.version || document.querySelector('meta[name="application-version"]').content))+'</small></div></div><div class="workspace">'+ic("layers",16)+'<span>'+esc(instanceLabel())+'</span></div><nav>'+navigation+'</nav><div class="bottom"><span class="avatar">'+esc(state.me.username.slice(0,1))+'</span><div><strong>'+esc(state.me.username)+'</strong><small>'+(isAdmin()?"平台管理员":"工作室查看者")+'</small></div></div>';
-  $("#top").innerHTML='<button class="menu" data-action="menu" aria-label="打开导航" aria-controls="side" aria-expanded="false">'+ic("menu")+'</button><span class="muted">工作空间</span><i>/</i><span>'+pages[state.page][0]+'</span><span class="grow"></span><span class="demo"><i class="dot"></i>'+esc(state.me.studio||"企业工作空间")+'</span>'+(state.me.setup?'':'<a class="bell" href="#alerts" aria-label="查看告警">'+ic("bell")+'</a>')+button("退出","logout","","link");
+  const section=(name,items)=>{
+    const links=group(items.filter(hasMenu));
+    return links?'<div class="navcap">'+name+'</div>'+links:"";
+  };
+  const navigation=state.me.setup?section("首次配置",["database","updates"]):
+    section("工作台",["overview","usage","monthly","users"])+section("审计与运营",["audit","alerts","reports"])+section("管理",managementPages);
+  $("#side").innerHTML='<div class="brand"><div class="logo">'+ic("logo",26)+'</div><div><strong>锦鲤AI中控台</strong><small>'+(hasMenu("updates")?'<a href="#updates" aria-label="版本与更新">v'+esc(deployment.version || document.querySelector('meta[name="application-version"]').content)+'<span data-version-notice>'+availableUpdate+'</span></a>':'v'+esc(deployment.version || document.querySelector('meta[name="application-version"]').content))+'</small></div></div><div class="workspace">'+ic("layers",16)+'<span>'+esc(instanceLabel())+'</span></div><nav>'+navigation+'</nav><div class="bottom"><span class="avatar">'+esc(state.me.username.slice(0,1))+'</span><div><strong>'+esc(state.me.username)+'</strong><small>'+roleLabel(state.me.role)+'</small></div></div>';
+  $("#top").innerHTML='<button class="menu" data-action="menu" aria-label="打开导航" aria-controls="side" aria-expanded="false">'+ic("menu")+'</button><span class="muted">工作空间</span><i>/</i><span>'+(pages[state.page]?.[0]||"我的账号")+'</span><span class="grow"></span><span class="demo"><i class="dot"></i>'+esc(state.me.studio||"企业工作空间")+'</span>'+(hasMenu("alerts")?'<a class="bell" href="#alerts" aria-label="查看告警">'+ic("bell")+'</a>':'')+(state.me.setup?'':button("修改密码","password","","link"))+button("退出","logout","","link");
 }
 async function loadPage(){
   const p=state.page,seq=++state.seq;
@@ -16,6 +19,10 @@ async function loadPage(){
   document.body.classList.remove("signedout");
   if($("#side").classList.contains("open"))setMobileNav(false);
   sideNav();
+  if(!p){
+    $("#app").innerHTML=panel("暂无可访问菜单",empty("请联系管理员分配菜单权限。"));
+    return;
+  }
   if(p==="audit" && ["questions","raw"].includes(state.auditPeriod)){
     state.data={};
     render();
@@ -49,14 +56,20 @@ function instanceLabel(){
 }
 function showLogin(){
   state.seq++;
+  state.data=null;
+  state.auditPeriod="week";
+  $("#inside").replaceChildren();
   if($("#dialog").open)$("#dialog").close();
   document.body.classList.add("signedout");$("#side").innerHTML="";$("#top").innerHTML="";
   $("#app").innerHTML='<div class="entry"><form class="panel" data-form="login"><div class="brand"><div class="logo">'+ic("logo",26)+'</div><div><strong>锦鲤AI中控台</strong></div></div><h1>登录工作空间</h1><p class="hint">'+esc(instanceLabel())+'</p>'+field("用户名",input("username","","text",'required autocomplete="username"'))+field("密码",input("password","","password",'required autocomplete="current-password"'))+'<p class="error form-error" role="alert"></p><button class="btn primary">登录</button></form></div>';
 }
 function route(){
-  let p=location.hash.slice(1)||"overview";if(!Object.hasOwn(pages,p))p="overview";
-  if(state.me?.setup && !["database","updates"].includes(p)){location.replace("#database");return;}
-  if(state.me&&!isAdmin()&&managementPages.includes(p)){location.replace("#overview");return;}
+  if(!state.me)return;
+  let p=location.hash.slice(1);
+  if(!hasMenu(p)){
+    p=(state.me.setup?["database","updates"]:state.me.menus).find(hasMenu)||"";
+    if(p && location.hash!=="#"+p){location.replace("#"+p);return;}
+  }
   if($("#dialog").open)$("#dialog").close();
   state.page=p;if(state.me)loadPage();
 }
@@ -68,6 +81,9 @@ document.addEventListener("click",async e=>{
   const a=t.dataset.action,v=t.dataset.value;
   t.disabled=true;
   try{
+    if(a==="password"){openPasswordForm();return;}
+    if(a==="createUser"){openConsoleUserForm();return;}
+    if(a==="editMenus"){openConsoleUserForm(state.data.users.find(user=>user.username===v));return;}
     if(a==="poolDetail"){showPoolAccount(Number(v));return;}
     if(a.startsWith("update-")){await updateAction(a,v);return;}
     if(a==="logout"){await api("logout","POST",{});state.me=null;state.data=null;showLogin();return;}
@@ -91,6 +107,10 @@ document.addEventListener("keydown",e=>{
 document.addEventListener("change",async e=>{
   const t=e.target;
   try{
+    if(t.name==="role" && t.form?.dataset.form==="createUser"){
+      t.form.querySelector("fieldset").hidden=t.value==="admin";
+      return;
+    }
     if(t.closest(".pool-filters")){updatePoolRows();return;}
     if(["days","platform_id","studio","month"].includes(t.name)&&!t.closest("form")){
       state[t.name]=t.value;state.monthStudio=null;await loadPage();
@@ -142,6 +162,7 @@ document.addEventListener("submit",async e=>{
     if(form.dataset.form==="login"){
       state.me=await api("login","POST",Object.fromEntries(new FormData(form)));route();return;
     }
+    if(["createUser","editMenus","password"].includes(form.dataset.form)){await submitUserForm(form);return;}
     if(form.dataset.form==="auditRecords"){await searchRecords(form);return;}
     if(form.dataset.form==="sourceDay")form.dataset.mode=submit?.value;
     if(form.dataset.form==="database"){await submitDatabase(form,submit?.value);return;}
