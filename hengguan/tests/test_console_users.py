@@ -56,3 +56,28 @@ def test_self_service_password_revokes_every_session():
         assert first.get("/api/me").status_code == second.get("/api/me").status_code == 401
         assert login(first, "password-viewer").status_code == 401
         assert login(first, "password-viewer", change["new_password"]).json()["studio"] == "甲组"
+
+
+def test_menu_insert_failure_rolls_back_new_account():
+    from sqlalchemy import event, select
+    from hg import auth
+
+    # Fail after the account INSERT but before menu grants are saved.
+    def fail_grants(conn, cursor, statement, parameters, context, executemany):
+        if context.isinsert and context.compiled.statement.table is auth.menu_access:
+            raise RuntimeError("simulated grant write failure")
+
+    with TestClient(app, raise_server_exceptions=False) as manager:
+        save_user("rollback-manager", "console-test-password", "admin", replace=True)
+        login(manager, "rollback-manager").raise_for_status()
+        new = dict(username="rollback-member", password="console-test-password", menus=["audit"])
+        event.listen(auth.management_db, "before_cursor_execute", fail_grants)
+        try:
+            assert manager.post("/api/consoleUsers", json=new).status_code == 500
+        finally:
+            event.remove(auth.management_db, "before_cursor_execute", fail_grants)
+        with engine.connect() as conn:
+            for table in (auth.users, auth.menu_access):
+                assert conn.scalar(select(table.c.username).where(table.c.username == new["username"])) is None
+        assert manager.get("/api/me").is_success
+        assert manager.post("/api/consoleUsers", json=new).status_code == 201

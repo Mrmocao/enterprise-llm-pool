@@ -24,6 +24,24 @@ ZERO=Decimal(0)
 def midnight(day):
     return datetime.combine(day, datetime.min.time())-OFFSET
 
+
+def period_range(days, today, start_day=None, end_day=None):
+    """Resolve a quick period or an inclusive Beijing calendar-date range."""
+    if (start_day is None) != (end_day is None):
+        raise HTTPException(422, "开始日期和结束日期需要同时填写")
+    if start_day is None:
+        if days not in (7, 14, 30):
+            raise HTTPException(422, "周期无效")
+        start_day, end_day = today-(days-1)*DAY, today
+    elif start_day > end_day:
+        raise HTTPException(422, "开始日期不能晚于结束日期")
+    elif end_day > today:
+        raise HTTPException(422, "结束日期不能晚于今天")
+    span = (end_day-start_day).days+1
+    if span > 366:
+        raise HTTPException(422, "自定义范围不能超过 366 天")
+    return start_day, end_day, span
+
 def tally():
     return {"cost":ZERO,"tokens":0,"requests":0}
 
@@ -296,14 +314,16 @@ def user_keys(conn, days, user, platform_id, studio, names, today):
 
 @router.get("/dashboard/key-hours")
 def key_hours(platform_id:str, days:int=7, user_id:int|None=None, key_id:int|None=None,
-              group_name:str|None=None, studio:str="", user=Depends(require_menu("users"))):
-    if days not in (7,14,30) or not platform_id:
+              group_name:str|None=None, studio:str="", user=Depends(require_menu("users")),
+              start_day:date|None=None, end_day:date|None=None):
+    if not platform_id:
         raise HTTPException(422,"平台或周期无效")
     today = datetime.now(CST).date()
+    first, last, _ = period_range(days, today, start_day, end_day)
     recent = {}
     with engine.connect() as conn:
         daily_rollup.consistent_snapshot(conn)
-        for _,table,within in page_slices(conn,midnight(today-(days-1)*DAY),midnight(today+DAY),platform_id):
+        for _,table,within in page_slices(conn,midnight(first),midnight(last+DAY),platform_id):
             stamp = table.c.at if table is hourly else hour(conn,table.c.at)
             joined,_,_ = ownership(table)
             query = aggregate(table,[stamp.label("stamp")],within).select_from(joined).where(
@@ -326,14 +346,16 @@ def day_models(day:date, platform_id:str="", studio:str="", user=Depends(require
 
 
 @router.get("/dashboard")
-def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:Literal["all","overview","usage","monthly","charts","users"]="all",user=Depends(current_user)):
+def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",
+              section:Literal["all","overview","usage","monthly","charts","users"]="all",
+              start_day:date|None=None,end_day:date|None=None,user=Depends(current_user)):
     # Legacy aggregate sections also return individual Key details.
     required = {"all": ("overview", "usage", "monthly", "users"), "usage": ("usage", "users"),
                 "charts": ("usage",)}.get(section, (section,))
     check_menus(user, *required)
-    if days not in (7,14,30):
-        raise HTTPException(422,"周期无效")
-    today=datetime.now(CST).date()
+    actual_today=datetime.now(CST).date()
+    first_day,last_day,days=period_range(days,actual_today,start_day,end_day)
+    today=last_day
     with engine.connect() as c:
         if section in ("overview","charts","users"):
             daily_rollup.consistent_snapshot(c)
@@ -343,7 +365,9 @@ def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:L
             pquery=pquery.where(platforms.c.id.in_(sa.select(bindings.c.platform_id).join(employees,bindings.c.emp_no==employees.c.emp_no).where(employees.c.studio==user["studio"])))
         names=dict(c.execute(pquery).tuples().all())
         studios=(list(c.execute(sa.select(employees.c.studio).distinct().order_by(employees.c.studio)).scalars()) if user["role"] != "viewer" else [user["studio"]])
-        out=dict(platforms=[dict(id=k,name=v) for k,v in names.items()],studios=studios)
+        out=dict(platforms=[dict(id=k,name=v) for k,v in names.items()],studios=studios,
+                 date_range=dict(start=first_day.isoformat(),end=last_day.isoformat(),days=days,
+                                 today=actual_today.isoformat(),custom=start_day is not None))
         if section=="overview":
             out.update(overview_window(c,days,user,platform_id,studio,today))
         elif section=="charts":
@@ -355,19 +379,42 @@ def dashboard(days:int=7,platform_id:str="",studio:str="",month:str="",section:L
         if section in ("monthly","all"):
             out["months"]=list_months(c,user)
             selected=month or next(iter(out["months"]),today.strftime("%Y-%m"))
-            out["monthly"]=monthly(c,selected,user,today,list(names))
+            out["monthly"]=monthly(c,selected,user,actual_today,list(names))
     return out
 
+def csv_row(writer, values):
+    writer.writerow(["'"+v if isinstance(v,str) and v.lstrip().startswith(("=","+","-","@")) else v for v in values])
+
+
 @router.get("/export.csv")
-def export(days:int=Query(7),platform_id:str="",studio:str="",user=Depends(require_menu("users"))):
-    if days not in (7,14,30):
-        raise HTTPException(422,"周期无效")
-    entries=dashboard(days,platform_id,studio,"","users",user)["keys"]
+def export(days:int=Query(7),platform_id:str="",studio:str="",start_day:date|None=None,
+           end_day:date|None=None,user=Depends(require_menu("users"))):
+    entries=dashboard(days,platform_id,studio,section="users",start_day=start_day,end_day=end_day,user=user)["keys"]
     buf=io.StringIO(newline="")
     writer=csv.writer(buf)
     writer.writerow(["工号","员工","工作室","平台ID","平台","账号ID","Key ID","Key 名称","分组","请求","Token","费用 USD"])
     for row in entries:
         values=[row[k] for k in ("emp_no","name","studio","platform_id","platform_name","user_id","key_id","key_name","group_name","requests","tokens","cost")]
-        writer.writerow(["'"+v if isinstance(v,str) and v.lstrip().startswith(("=","+","-","@")) else v for v in values])
+        csv_row(writer,values)
     return Response("\ufeff"+buf.getvalue(),media_type="text/csv",headers={"Content-Disposition":'attachment; filename="hengguan-keys.csv"'})
 
+
+@router.get("/monthly.csv")
+def monthly_export(month:str=Query(...),user=Depends(require_menu("monthly"))):
+    """Download the selected month's per-Key usage rows used by the report."""
+    report=dashboard(7,month=month,section="monthly",user=user)
+    names={row["id"]:row["name"] for row in report["platforms"]}
+    monthly_data=report["monthly"]
+    buf=io.StringIO(newline="")
+    writer=csv.writer(buf)
+    writer.writerow(["月份","工号","员工","工作室","平台","账号ID","Key ID","Key 名称","请求次数","Token","费用 USD"])
+    unknown=dict(emp_no="",name="未识别账号",studio="",keys=monthly_data["unknown_keys"])
+    for employee in [*monthly_data["employees"],unknown]:
+        for key in employee["keys"]:
+            pid=key["platform_id"]
+            csv_row(writer,[month,employee["emp_no"],employee["name"],employee["studio"] or "待分配",
+                            names.get(pid,pid),key["user_id"],key["key_id"],key["key_name"],
+                            key["requests"],key["tokens"],key["cost"]])
+    safe_month=month.replace("-", "")
+    return Response("\ufeff"+buf.getvalue(),media_type="text/csv",
+                    headers={"Content-Disposition":f'attachment; filename="hengguan-monthly-{safe_month}.csv"'})

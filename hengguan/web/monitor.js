@@ -22,7 +22,7 @@ const monitor = {target:allUsage,grain:"day",metric:"tokens",day:"",data:null,si
 const chartMetrics={tokens:"Token",cost:"费用 USD",requests:"请求数"};
 const coverageText={complete:"",partial:"本时段进行中",updating:"小时汇总更新中",unverified:"采集覆盖待核对",future:"尚未到达"};
 function monitorLines(data) {
-  const today=data.day===data.last;
+  const today=data.day===data.today;
   const main={label:today?"当天":"所选日",color:"var(--chart-color)",dash:"",point:p=>p};
   return data.compare ? [main,
     {label:today?"昨天":"前一日",color:"var(--chart-previous)",dash:"7 3",point:p=>p.yesterday},
@@ -118,6 +118,7 @@ async function loadMonitor() {
   if(!host)return;
   const params=new URLSearchParams({days:state.days,studio:state.studio,platform_id:state.platform_id,
     ...monitor.target.params,grain:monitor.grain});
+  if(state.start_day && state.end_day){params.set("start_day",state.start_day);params.set("end_day",state.end_day);}
   if(monitor.grain==="hour" && monitor.day)params.set("day",monitor.day);
   if(monitor.grain==="hour" && state.page==="users")params.set("compare","true");
   const signature=state.seq+"|"+params.toString(), request=++monitor.sequence;

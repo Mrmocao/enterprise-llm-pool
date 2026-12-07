@@ -1,4 +1,4 @@
-# 锦鲤AI中控台 v4.7.1
+# 锦鲤AI中控台 v4.7.2
 
 企业大模型池管理台。FastAPI 提供同源管理界面、统计 API 和 Sub2 审核模拟端点。独立 worker 从 PostgreSQL 的只读事务采集到应用专用 MySQL，按北京时间汇总。已在 Windows、Python 3.14、MySQL 5.6.51 和 PostgreSQL 18.7 实测。
 
@@ -41,6 +41,19 @@ Invoke-RestMethod http://127.0.0.1:60287/health
 进入「管理 → 中控台数据库」，填写 MySQL 主机、端口、已创建的专库名、用户名和密码。首次部署留空 `HG_DATABASE_URL` 时会进入配置模式，使用部署管理员账号登录后直接打开此页。点击「测试连接」可验证登录与专库，点击「保存连接配置」会再次验证。密码输入原值即可。
 
 保存成功后重启 Web 和 worker。Windows 依次运行 `.\scripts\stop.ps1`、`.\scripts\start.ps1`，Compose 运行 `docker compose restart web worker`。新连接优先于环境变量。切换空专库会初始化新的应用表和部署管理员。已有业务数据需另行迁移，恢复备份的专库应使用匹配的 `HG_SECRET_KEY`。
+
+## 数据库元数据说明维护
+
+新建中控台 MySQL 专库时，表结构自带中文 COMMENT。已有专库在部署新版后首次启动时执行迁移 v4，按表补齐空注释，保留人工填写的说明。迁移需要专库的 ALTER 权限，请在业务低峰升级。遇到元数据锁超时，可在占锁事务结束后重新启动或运行补齐命令。
+
+在新版应用目录中可运行以下命令。第一条列出当前专库缺少的注释，第二条补齐。验收时可直接在数据库客户端执行 `SHOW FULL COLUMNS FROM hg_usage` 查看 Comment 列。
+
+```bash
+docker compose exec web python -m hg.schema_comments
+docker compose exec web python -m hg.schema_comments --apply
+```
+
+新增表和字段时，在 `hg/data_dictionary.py` 按表名和字段名登记说明，并随结构迁移一同发布。费用标明币种与来源，时间标明时区，汇总值标明统计粒度。修改已经发布的字段口径时，在对应版本的迁移中显式更新已有注释。
 
 网页配置加密保存在 `runtime/config/mysql.enc`，Compose 使用共享命名卷 `db-config`。备份配置时须另外保管部署加密密钥。连接配置无法启动时，可停机后移走此文件，重启后使用原环境配置，或在数据库地址留空时重新进入配置模式。
 

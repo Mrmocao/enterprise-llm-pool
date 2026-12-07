@@ -45,6 +45,12 @@ def migrate():
             backfill_local(c)
             upsert(c,migrations,[dict(version=3,applied=auth.now())])
         auth.bootstrap_admin(c)
+    if engine.dialect.name == "mysql":
+        from .schema_comments import synchronize
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+            if not c.scalar(sa.select(migrations.c.version).where(migrations.c.version == 4)):
+                synchronize(c, metadata, apply=True)
+                upsert(c, migrations, [dict(version=4, applied=auth.now())])
 
 @asynccontextmanager
 async def lifespan(_):
@@ -57,7 +63,7 @@ async def lifespan(_):
         migrate()
     yield
 
-app=FastAPI(title="锦鲤AI中控台",version="4.7.1",lifespan=lifespan,docs_url=None,redoc_url=None)
+app=FastAPI(title="锦鲤AI中控台",version="4.7.2",lifespan=lifespan,docs_url=None,redoc_url=None)
 
 @app.middleware("http")
 async def response_policy(request, call_next):
@@ -127,7 +133,7 @@ async def simulator(request: Request, guard: bool=False, _=Depends(auth.require_
 
 @app.get("/health")
 def health():
-    with engine.connect() as c:
+    with auth.account_connection("health", auth.session_db) as c:
         c.execute(sa.select(1))
     return {"status":"setup" if setup_mode else "ok", "version":app.version,
             "instance":os.getenv("HG_INSTANCE_NAME") or "", "storage":engine.dialect.name}

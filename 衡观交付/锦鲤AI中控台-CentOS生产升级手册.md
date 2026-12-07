@@ -1,6 +1,6 @@
 # 锦鲤AI中控台 · CentOS 生产升级手册
 
-适用于已有生产中控台，从随包 Docker Compose 部署升级到 **v4.7.1**。采用同机维护窗口，提前构建镜像，停写备份，先启动 Web 验证原库，再启动 worker。维护期间中控台页面和内置 Guard 接口会短时中断。如果 Sub2 依赖该节点，先在 Sub2 确认节点离线时的处理策略，有备用节点可先切过去。
+适用于已有生产中控台，从随包 Docker Compose 部署升级到 **v4.7.2**。采用同机维护窗口，提前构建镜像，停写备份，先启动 Web 验证原库，再启动 worker。维护期间中控台页面和内置 Guard 接口会短时中断。如果 Sub2 依赖该节点，先在 Sub2 确认节点离线时的处理策略，有备用节点可先切过去。
 
 | 你的现场情况 | 采用的路径 |
 | --- | --- |
@@ -20,7 +20,7 @@ umask 077
 OLD=/opt/hengguan
 PROJECT=hengguan
 STAMP=$(date +%Y%m%d-%H%M%S)
-RELEASE=/opt/jinli-releases/v4.7.1-$STAMP
+RELEASE=/opt/jinli-releases/v4.7.2-$STAMP
 BACKUP=/var/backups/jinli/$STAMP
 OLD_DC=(docker compose --project-directory "$OLD" -p "$PROJECT" -f "$OLD/compose.yml")
 WEB=$("${OLD_DC[@]}" ps -q web)
@@ -109,7 +109,7 @@ zcat "$BACKUP/console.sql.gz" | awk '/CREATE TABLE.*hg_migrations/{seen=1} END{e
 
 ## 4. 先切 Web，确认原库，再启 worker
 
-Web 启动时会自动建表并检查索引迁移。首次补索引可能耗时，期间观察 `"${NEW_DC[@]}" logs --tail=80 web`。下面的检查从容器内部读取健康接口，避免代理缓存或 DNS 指向旧机造成误判。
+Web 启动时会自动建表并检查索引迁移。v4.7.2 首次启动还会补齐 MySQL 专库的表和字段注释。升级前确认应用账号在该库有 ALTER 权限。首次迁移可能耗时，期间观察 `"${NEW_DC[@]}" logs --tail=80 web`。下面的检查从容器内部读取健康接口，避免代理缓存或 DNS 指向旧机造成误判。
 
 ```bash
 "${NEW_DC[@]}" up -d --no-deps --no-build web
@@ -126,7 +126,7 @@ for _ in range(120):
 else:
     raise SystemExit("Web 尚未就绪，请检查启动与迁移日志")
 print(h)
-if (h.get("status"), h.get("version"), h.get("storage")) != ("ok", "4.7.1", "mysql"):
+if (h.get("status"), h.get("version"), h.get("storage")) != ("ok", "4.7.2", "mysql"):
     raise SystemExit("健康状态、版本或存储与预期不符")
 from hg.db import engine
 with engine.connect() as c:
@@ -149,11 +149,11 @@ PY
 
 | 验收项 | 通过条件 |
 | --- | --- |
-| 生产入口与历史数据 | 从原域名访问 `/health`，版本为 `4.7.1`、状态为 `ok`、存储为 `mysql`。原管理员能登录，名册及已结算日期的对账样本与升级前一致。 |
+| 生产入口与历史数据 | 从原域名访问 `/health`，版本为 `4.7.2`、状态为 `ok`、存储为 `mysql`。原管理员能登录，名册及已结算日期的对账样本与升级前一致。 |
 | 采集 | 只有一个预期 worker 在采集。等至少一个采集周期（通常约一分钟），查看 worker 日志及管理页最近采集状态；有新调用时，核对指定 Key 的增量及小时趋势。 |
 | 登录与菜单授权 | 原管理员可打开「管理 → 用户管理」。用已有工作室查看者抽查同一月份，确认只看见本工作室数据。用仅获「月度报告」的普通测试账号核对跨工作室月报，并直接访问 `/api/consoleUsers` 确认返回 403。 |
 | 未识别身份处理入口 | 用管理员账号打开「用户与 API Key → 处理未识别」，核对当前筛选范围与数据。有待处理条目时打开「绑定员工」，核对平台、Key 或账号 ID 以及可选员工后关闭窗口即可完成只读验收。当前范围无条目时应显示空状态。 |
-| 提问采集与查询 | 使用「版本与更新」中的运行提交核对目标修订。同为 4.7.1 的提交可以包含不同的采集规则。管理员选一条用户名、Key 名称和正文符合规则的源事件，在「原始提交」按平台和日期核对，再在「去重提问」按同一组名称查询首次、最近出现时间和次数。若该平台配置了采集组合，样本须在清单内。 |
+| 提问采集与查询 | 使用「版本与更新」中的运行提交核对目标修订。同为 4.7.2 的提交可以包含不同的采集规则。管理员选一条用户名、Key 名称和正文符合规则的源事件，在「原始提交」按平台和日期核对，再在「去重提问」按同一组名称查询首次、最近出现时间和次数。若该平台配置了采集组合，样本须在清单内。 |
 | Sub2 审计探测 | 在实际 Sub2 节点配置页填写从 Sub2 可达的中控台 Base URL、模型 `Qwen/Qwen3Guard-Gen-0.6B` 和本实例有效的 Guard 凭据，执行「测试连接」。 |
 | Sub2 审计实际调用 | 从 Sub2 同一网络入口，用下方两个请求验收，随后走一条正常的合成业务请求并核对 Sub2 审计记录。模型列表命中就可能通过连接测试，因此还要验证 POST 路径。 |
 

@@ -7,9 +7,17 @@ function exportLink(){
 }
 function filters(){
   const d=state.data;
+  const range=d.date_range;
+  const options=[...[7,14,30].map(n=>[n,"近 "+n+" 天"]),["custom","自定义日期"]];
+  const limit=' required max="'+esc(range.today)+'"';
+  const rangeControls='<form data-form="dateRange" class="date-range" aria-label="自定义日期范围" '+(range.custom?'':'hidden')+'>'
+    +field("开始日期",input("start_day",range.start,"date",limit))
+    +field("结束日期",input("end_day",range.end,"date",limit))
+    +'<button type="submit" class="btn">查询</button></form>';
   return select("platform_id","来源平台",[["","全部平台"],...d.platforms.map(p=>[p.id,p.name])],state.platform_id)
     +select("studio","工作室",[["","全部工作室"],...d.studios.map(s=>[s||"__none__",s||"待分配"])],state.studio)
-    +select("days","统计周期",[7,14,30].map(n=>[n,"近 "+n+" 天"]),state.days)+exportLink();
+    +select("days","统计周期",options,range.custom?"custom":state.days)
+    +rangeControls+exportLink();
 }
 function modelTable(models=[]){
   return table(["模型","请求数","Token","金额 USD"],models.map(r=>[esc(r.model),fmt(r.requests),tokenAmount(r.tokens),usd(r.cost)]));
@@ -66,7 +74,8 @@ function usage(){
 }
 function monthly(){
   const d=state.data,m=d.monthly,months=[...new Set([...(d.months||[]),...(m?.month?[m.month]:[])])];
-  const head=heading("按北京时间自然月统计。选择员工可核对当月每把 Key 的用量。",select("month","报告月份",months.map(t=>[t,t]),m?.month));
+  const download=m?.month?'<a class="btn primary" href="/api/monthly.csv?month='+encodeURIComponent(m.month)+'">'+ic("download",15)+'下载月报</a>':'';
+  const head=heading("按北京时间自然月统计。选择员工可核对当月每把 Key 的用量。",select("month","报告月份",months.map(t=>[t,t]),m?.month)+download);
   if(!m) return head+panel("月度概览",empty("尚无已采集的月份"));
   const studios=m.studios.map((r,i)=>'<button class="month-studio" data-action="monthStudio" data-value="'+i+'" aria-pressed="'+(state.monthStudio===r.studio)+'"><span>'+esc(r.studio||"无工作室")+' <small>'+fmt(r.active)+' 人</small></span><b>'+tokenAmount(r.tokens)+'</b><div class="month-meter"><i style="width:'+pct(r.tokens,m.tokens)+'"></i></div><small>'+pct(r.tokens,m.tokens)+'</small></button>').join("");
   const employees=m.employees.filter(e=>(state.includeInactive || e.requests>0) && (state.monthStudio===null||e.studio===state.monthStudio));
@@ -205,7 +214,8 @@ async function analyticsAction(action,value){
     case "toggleNode":if(state.opened.has(value))state.opened.delete(value);else state.opened.add(value);$("#tree").innerHTML=treeHtml();return true;
     case "keyDetail":{
       const r=state.data.keys[Number(value)], seq=state.seq;
-      const params=new URLSearchParams({days:state.days,platform_id:r.platform_id,studio:state.studio});
+      const params=query();
+      params.set("platform_id",r.platform_id);
       if(r.user_id!=null)params.set("user_id",r.user_id);
       if(r.key_id!=null)params.set("key_id",r.key_id);
       if(!r.null_group)params.set("group_name",r.group_name);

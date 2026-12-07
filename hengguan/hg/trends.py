@@ -5,7 +5,7 @@ from typing import Literal
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException
 
-from .analytics import CST, DAY, OFFSET, midnight, tally, add
+from .analytics import CST, DAY, OFFSET, midnight, period_range, tally, add
 from .auth import check_menus, require_menu
 from .db import engine
 from .identity import bindings, employees, ownership
@@ -63,12 +63,11 @@ def compare_hours(points, start_day):
 
 
 def series(conn, user, now, days, grain, day, platform_id="", studio="", emp_no="",
-           user_id=None, key_id=None, unassigned=False, group_name=None, without_key=False, compare=False):
-    if days not in (7, 14, 30):
-        raise HTTPException(422, "请选择 7、14 或 30 天")
+           user_id=None, key_id=None, unassigned=False, group_name=None, without_key=False,
+           compare=False, start_day=None, end_day=None):
     today = now.date()
-    first = today - (days - 1) * DAY
-    if day is not None and (grain != "hour" or not first <= day <= today):
+    first, last, _ = period_range(days, today, start_day, end_day)
+    if day is not None and (grain != "hour" or not first <= day <= last):
         raise HTTPException(422, "小时明细日期超出所选周期")
     if (user_id is not None or key_id is not None) and not platform_id:
         raise HTTPException(422, "查询指定账号或 Key 时需要平台 ID")
@@ -76,9 +75,9 @@ def series(conn, user, now, days, grain, day, platform_id="", studio="", emp_no=
         raise HTTPException(422, "请选择按小时对比")
 
     step = HOUR if grain == "hour" else DAY
-    start_day = (day or today) if grain == "hour" else first
+    start_day = (day or last) if grain == "hour" else first
     start = midnight(start_day)
-    end = midnight(start_day + DAY if grain == "hour" else today + DAY)
+    end = midnight(start_day + DAY if grain == "hour" else last + DAY)
     # Include one preceding bucket for the first displayed point's delta.
     low = start - (7 * DAY if compare else step)
     current_hour = now.replace(minute=0, second=0, microsecond=0, tzinfo=None) - OFFSET
@@ -134,19 +133,21 @@ def series(conn, user, now, days, grain, day, platform_id="", studio="", emp_no=
         points.append(dict(at=local.isoformat(timespec="minutes"), status=status, values=values))
         stamp = right
     if compare:
-        return dict(grain=grain, compare=True, day=start_day, first=first, last=today,
+        return dict(grain=grain, compare=True, day=start_day, today=today, first=first, last=last,
                     points=compare_hours(points, start_day))
-    return dict(grain=grain, day=start_day, first=first, last=today, previous=points[0], points=points[1:])
+    return dict(grain=grain, day=start_day, first=first, last=last, previous=points[0], points=points[1:])
 
 
 @router.get("/usage-trend")
 def usage_trend(days: int = 7, grain: Literal["day", "hour"] = "day", day: date | None = None,
                 platform_id: str = "", studio: str = "", emp_no: str = "", user_id: int | None = None,
                 key_id: int | None = None, unassigned: bool = False, group_name: str | None = None, without_key: bool = False,
-                compare: bool = False, user=Depends(require_menu("usage", "users"))):
+                compare: bool = False, start_day: date | None = None, end_day: date | None = None,
+                user=Depends(require_menu("usage", "users"))):
     if emp_no or user_id is not None or key_id is not None or unassigned or group_name is not None or without_key:
         check_menus(user, "users")
     with engine.connect() as conn:
         return series(conn, user, datetime.now(CST), days, grain, day, platform_id, studio,
-                      emp_no, user_id, key_id, unassigned, group_name, without_key, compare)
+                      emp_no, user_id, key_id, unassigned, group_name, without_key, compare,
+                      start_day, end_day)
 

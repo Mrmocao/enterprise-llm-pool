@@ -66,6 +66,15 @@ if url.get_backend_name() == "sqlite":
 metadata = MetaData()
 
 
+@event.listens_for(sa.Table, "after_parent_attach")
+def describe_application_table(table, parent):
+    if parent is metadata:
+        from .data_dictionary import SCHEMA
+        table.comment, descriptions = SCHEMA[table.name]
+        for column in table.c:
+            column.comment = descriptions[column.name]
+
+
 
 class JsonText(sa.TypeDecorator):
     """SQLAlchemy keeps JSON conversion for MySQL servers predating native JSON."""

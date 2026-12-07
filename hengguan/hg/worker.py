@@ -9,6 +9,7 @@ from hashlib import sha256
 
 import sqlalchemy as sa
 
+from .auth import cleanup_expired_auth
 from .db import engine
 from .account_pool import refresh as refresh_account_pool
 from .main import migrate
@@ -116,6 +117,10 @@ def collection_loop(once, pool):
                 run_periodic()
             except Exception:
                 log.exception("异常计算或通知投递失败")
+            try:
+                cleanup_expired_auth()
+            except Exception:
+                log.exception("过期登录记录清理失败")
             last_ops = time.monotonic()
         if summary is None or summary.done():
             if summary is not None:

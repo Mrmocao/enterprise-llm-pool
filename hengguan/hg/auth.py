@@ -1,14 +1,17 @@
 import hashlib
 import hmac
+import logging
 import os
 import secrets
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Table, Column, String, DateTime, Integer, ForeignKey, select, delete, insert
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import Table, Column, String, DateTime, Integer, ForeignKey, create_engine, select, delete, insert
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.exc import DBAPIError, IntegrityError, TimeoutError as PoolTimeout
 
 from .db import metadata, engine, setup_mode, json_field
 
@@ -112,15 +115,72 @@ class Login(BaseModel):
 def token_digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
+def account_pool(size):
+    if engine.dialect.name != "mysql":
+        return engine
+    # Limit each wait at the driver/server. A browser timeout alone leaves the
+    # handler, its connection and possibly an open transaction waiting.
+    return create_engine(engine.url, pool_size=size, max_overflow=0, pool_timeout=2,
+                         pool_recycle=900, pool_pre_ping=True, hide_parameters=True,
+                         isolation_level="READ COMMITTED",
+                         connect_args={"connect_timeout": 3, "read_timeout": 8, "write_timeout": 5,
+                                       "init_command": "SET SESSION innodb_lock_wait_timeout=3, lock_wait_timeout=3"})
+
+
+# A stalled account edit must not consume the connections used for login or session checks.
+session_db = account_pool(5)
+management_db = account_pool(2)
+
+
+@contextmanager
+def account_connection(action, database, *, write=False):
+    committing = False
+    try:
+        with database.connect() as conn:
+            if write:
+                with conn.begin():
+                    yield conn
+                    committing = True
+            else:
+                yield conn
+    except PoolTimeout as exc:
+        raise HTTPException(503, "账号服务繁忙，请稍后重试") from exc
+    except DBAPIError as exc:
+        code = exc.orig.args[0] if exc.orig.args else None
+        if database.dialect.name != "mysql" or isinstance(exc, IntegrityError):
+            raise
+        logging.getLogger(__name__).warning("Account database error during %s (code %s, committing=%s)",
+                                            action, code if isinstance(code, int) else None, committing)
+        if committing:
+            message = ("未收到创建结果，请恢复连接后刷新用户列表核对用户名" if action == "create_user"
+                       else "未收到提交确认，请恢复连接后核对操作结果")
+        elif code in (1205, 1213):
+            message = "数据库锁等待超时或发生死锁，本次操作已取消，请稍后重试"
+        elif code in (1021, 1114):
+            message = "数据库存储空间不足，请联系运维检查"
+        elif exc.connection_invalidated or code in (1040, 2002, 2003, 2006, 2013):
+            message = "暂时无法连接账号数据库，请稍后重试"
+        else:
+            raise
+        raise HTTPException(503, message) from exc
+
+
 @router.post("/api/login")
 def login(data: Login, response: Response, request: Request):
     bucket = token_digest((request.client.host if request.client else "") + ":" + data.username)
-    with engine.begin() as c:
+    with account_connection("login", session_db, write=True) as c:
         t = now()
+        if c.dialect.name == "mysql":
+            # Serialize the first attempts for a new bucket as well as later ones.
+            stmt = mysql_insert(attempts).values(bucket=bucket, until=t, failures=0)
+            c.execute(stmt.on_duplicate_key_update(bucket=stmt.inserted.bucket))
         row = c.execute(select(attempts).where(attempts.c.bucket == bucket).with_for_update()).mappings().first()
         if row and row["until"] > t and row["failures"] >= 8:
             raise HTTPException(429, "登录尝试过多，十分钟后重试")
-        user = c.execute(select(users).where(users.c.username == data.username).with_for_update()).mappings().first()
+        # Share the account lock with readers; password changes must still serialize
+        # with session issuance so rotation can revoke every old-password session.
+        user = c.execute(select(users).where(users.c.username == data.username)
+                         .with_for_update(read=True)).mappings().first()
         stored = user["password_hash"] if user else "0"*32 + "." + "0"*128
         valid = password_matches(data.password, stored) and user
         if not valid:
@@ -130,8 +190,7 @@ def login(data: Login, response: Response, request: Request):
             else:
                 c.execute(attempts.insert().values(bucket=bucket, failures=1, until=t+timedelta(minutes=10)))
         else:
-            c.execute(delete(attempts).where((attempts.c.bucket == bucket) | (attempts.c.until < t)))
-            c.execute(delete(sessions).where(sessions.c.expires < t))
+            c.execute(delete(attempts).where(attempts.c.bucket == bucket))
             token = secrets.token_urlsafe(40)
             c.execute(sessions.insert().values(digest=token_digest(token),username=user["username"],expires=t+timedelta(hours=12)))
             profile = public_user(c.execute(user_query().where(users.c.username == user["username"])).mappings().one())
@@ -140,9 +199,21 @@ def login(data: Login, response: Response, request: Request):
     response.set_cookie(COOKIE,token,max_age=43200,httponly=True,samesite="strict",secure=os.getenv("HG_SECURE_COOKIE")=="1")
     return {**profile, "setup":setup_mode}
 
+def cleanup_expired_auth():
+    cutoff = now()
+    for table, key, expiry in ((attempts, attempts.c.bucket, attempts.c.until),
+                               (sessions, sessions.c.digest, sessions.c.expires)):
+        with account_connection("cleanup", management_db, write=True) as conn:
+            expired = conn.scalars(select(key).where(expiry < cutoff).limit(1000)).all()
+            if expired:
+                conn.execute(delete(table).where(key.in_(expired), expiry < cutoff))
+
+
 def current_user(request: Request):
     token = request.cookies.get(COOKIE, "")
-    with engine.connect() as c:
+    if not token:
+        raise HTTPException(401, "请先登录")
+    with account_connection("current_user", session_db) as c:
         row = c.execute(user_query().join(sessions, sessions.c.username==users.c.username)
                         .where(sessions.c.digest==token_digest(token),sessions.c.expires>now())).mappings().first()
     if not row:
@@ -199,7 +270,7 @@ def validate_menus(role, menus):
 
 @router.get("/api/consoleUsers")
 def list_users(_=Depends(admin)):
-    with engine.connect() as conn:
+    with account_connection("list_users", management_db) as conn:
         rows = conn.execute(user_query().order_by(users.c.username)).mappings()
         return {"users": [public_user(row) for row in rows], "assignable": MEMBER_MENUS,
                 "viewer_menus": VIEWER_MENUS}
@@ -211,20 +282,23 @@ def create_user(data: NewUser, _=Depends(admin)):
     if not username or not username.isprintable():
         raise HTTPException(422, "请输入有效用户名")
     menus = validate_menus(data.role, data.menus)
+    password_hash = hash_password(data.password)
     try:
-        with engine.begin() as conn:
+        with account_connection("create_user", management_db, write=True) as conn:
             conn.execute(users.insert().values(username=username, role=data.role, studio="",
-                                               password_hash=hash_password(data.password)))
+                                               password_hash=password_hash))
             if data.role == "member":
                 conn.execute(menu_access.insert().values(username=username, menus=menus))
     except IntegrityError as exc:
+        if management_db.dialect.name == "mysql" and exc.orig.args[0] != 1062:
+            raise
         raise HTTPException(409, "用户名已存在") from exc
     return {"username": username}
 
 
 @router.put("/api/consoleUsers/menus")
 def edit_menus(data: MenuSelection, _=Depends(admin)):
-    with engine.begin() as conn:
+    with account_connection("edit_menus", management_db, write=True) as conn:
         role = conn.scalar(select(users.c.role).where(users.c.username == data.username).with_for_update())
         if role is None:
             raise HTTPException(404, "用户不存在")
@@ -240,7 +314,7 @@ def edit_menus(data: MenuSelection, _=Depends(admin)):
 @router.put("/api/me/password")
 def change_password(data: PasswordChange, response: Response, user=Depends(current_user)):
     account = users.c.username == user["username"]
-    with engine.begin() as conn:
+    with account_connection("change_password", management_db, write=True) as conn:
         stored = conn.scalar(select(users.c.password_hash).where(account).with_for_update())
         if not stored or not password_matches(data.current_password, stored):
             raise HTTPException(400, "当前密码错误")
@@ -260,7 +334,7 @@ def me(user=Depends(current_user)):
 
 @router.post("/api/logout")
 def logout(request: Request,response: Response):
-    with engine.begin() as c:
+    with account_connection("logout", session_db, write=True) as c:
         c.execute(delete(sessions).where(sessions.c.digest==token_digest(request.cookies.get(COOKIE,""))))
     response.delete_cookie(COOKIE)
     return {"ok":True}

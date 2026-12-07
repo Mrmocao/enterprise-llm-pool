@@ -113,7 +113,15 @@ document.addEventListener("change",async e=>{
     }
     if(t.closest(".pool-filters")){updatePoolRows();return;}
     if(["days","platform_id","studio","month"].includes(t.name)&&!t.closest("form")){
-      state[t.name]=t.value;state.monthStudio=null;await loadPage();
+      if(t.name==="days" && t.value==="custom"){
+        const form=document.querySelector(".date-range");
+        form.hidden=false;
+        form.elements.start_day.focus();
+        return;
+      }
+      state[t.name]=t.value;state.monthStudio=null;
+      if(t.name==="days"){state.start_day="";state.end_day="";}
+      await loadPage();
     }else if(t.name==="auditDay"){ if(t.reportValidity()){state.auditDay=t.value;await loadPage();} }
     else if(t.name==="monitorDay"){ if(t.value && t.validity.valid){monitor.day=t.value;loadMonitor();} }
     else if(t.name==="monitorMetric"){monitor.metric=t.value;plotMonitor();}
@@ -159,6 +167,15 @@ document.addEventListener("submit",async e=>{
   if(submit)submit.setAttribute("aria-busy","true");
   if(submit)submit.disabled=true;
   try{
+    if(form.dataset.form==="dateRange"){
+      const start=form.elements.start_day, end=form.elements.end_day;
+      if(start.value>end.value){notice("开始日期不能晚于结束日期");end.focus();return;}
+      if(end.valueAsNumber-start.valueAsNumber>365*86400000){notice("单次最多查询 366 天");start.focus();return;}
+      state.start_day=start.value;
+      state.end_day=end.value;
+      await loadPage();
+      return;
+    }
     if(form.dataset.form==="login"){
       state.me=await api("login","POST",Object.fromEntries(new FormData(form)));route();return;
     }
