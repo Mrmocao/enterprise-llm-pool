@@ -418,6 +418,11 @@ function rules(){
     +rule("夜间连续调用","在指定时段内，每小时均有调用，连续达到设定小时数时触发。结束时刻不计入，可设置跨午夜的时段。",[
       numberField("night_start","开始小时（0–23）",0,23),numberField("night_end","结束小时（0–23）",0,23),numberField("night_hours","绝对阈值 · 连续调用小时数",1,23)],
       '<label class="rule-toggle"><input class="switch" type="checkbox" role="switch" aria-label="启用夜间连续调用规则" name="night_enabled" '+(values.night_enabled?'checked':'')+'><span>启用规则</span></label>')
+    +rule("短窗用量监控","用户与 API Key 页面按最近 5 分钟完成请求计算。并发按请求耗时区间重叠估算，P95 使用有耗时记录的请求。",[
+      numberField("short_warn_requests","关注阈值 · 请求数",1,1000000),numberField("short_warn_concurrency","关注阈值 · 平均并发",0,1000000,"any"),
+      numberField("short_warn_p95_ms","关注阈值 · P95 毫秒",0,86400000),numberField("short_danger_concurrency","异常阈值 · 平均并发",0,1000000,"any"),
+      numberField("short_danger_p95_ms","异常阈值 · P95 毫秒",0,86400000)],
+      '')
     +'<p class="sub rule-baseline">历史均值取前四周同一星期、同一小时有记录的样本。基线缺失或为零时，倍数规则暂不触发。</p><div class="rule-actions"><p class="form-error error" role="alert"></p><span role="status" data-changes></span><button class="link" type="reset" hidden>撤销修改</button><button class="btn primary">保存触发规则</button></div></form>';
 }
 function settings(){

@@ -102,13 +102,33 @@ function employeeGroups(){
   const owners=new Map();
   (state.data.keys||[]).forEach((r,index)=>{
     const account=JSON.stringify([r.platform_id,r.user_id_text??r.user_id]),emp=r.emp_no||account;
-    if(!owners.has(emp))owners.set(emp,{id:emp,name:r.name||"待识别账号",emp_no:r.emp_no,studio:r.studio,accounts:new Map(),cost:0,tokens:0,requests:0});
+    if(!owners.has(emp))owners.set(emp,{id:emp,name:r.name||"待识别账号",emp_no:r.emp_no,studio:r.studio,accounts:new Map(),cost:0,tokens:0,requests:0,short:shortMetric(),shortKeys:new Set()});
     const owner=owners.get(emp);
-    if(!owner.accounts.has(account))owner.accounts.set(account,{id:account,label:(r.platform_name||r.platform_id)+" · "+(r.user_id_text??r.user_id),keys:[],cost:0,tokens:0,requests:0});
+    if(!owner.accounts.has(account))owner.accounts.set(account,{id:account,label:(r.platform_name||r.platform_id)+" · "+(r.user_id_text??r.user_id),keys:[],cost:0,tokens:0,requests:0,short:shortMetric(),shortKeys:new Set()});
     const a=owner.accounts.get(account);a.keys.push({...r,index});
     for(const key of ["cost","tokens","requests"]){owner[key]+=num(r[key]);a[key]+=num(r[key]);}
+    const shortKey=JSON.stringify([r.platform_id,r.user_id_text??r.user_id,r.key_id_text??r.key_id]);
+    if(!a.shortKeys.has(shortKey)){a.shortKeys.add(shortKey);addShort(a.short,r.short_window);}
+    if(!owner.shortKeys.has(shortKey)){owner.shortKeys.add(shortKey);addShort(owner.short,r.short_window);}
   });
   return [...owners.values()];
+}
+function shortMetric(){return {requests:0,rpm:0,avg_ms:0,p95_ms:0,estimated:0,level:"",duration_requests:0};}
+function addShort(total,value){
+  if(!value)return;
+  total.requests+=num(value.requests);total.rpm=total.requests/5;total.estimated+=num(value.estimated);
+  total.p95_ms=Math.max(total.p95_ms,num(value.p95_ms));
+  const durationCount=num(value.duration_count);
+  if(durationCount>0){total.avg_ms=(total.avg_ms*total.duration_requests+num(value.avg_ms)*durationCount)/(total.duration_requests+durationCount);total.duration_requests+=durationCount;}
+  if(value.level==="danger"||total.level!=="danger"&&value.level==="warn")total.level=value.level;
+}
+function shortValue(value,kind){
+  const level=value.level?" signal-"+value.level:"";
+  if(kind==="requests")return '<span class="signal'+level+'" title="最近 5 分钟完成请求数">'+fmt(value.requests)+'<small>次</small></span>';
+  if(kind==="avg")return '<span class="signal" title="最近 5 分钟有耗时记录请求的平均耗时">'+(num(value.avg_ms)?(num(value.avg_ms)>=1000?(num(value.avg_ms)/1000).toFixed(1)+'s':fmt(value.avg_ms)+'ms'):"—")+'</span>';
+  if(kind==="concurrency")return '<span class="signal'+level+'" title="按请求耗时估算的 5 分钟平均并发">'+num(value.estimated).toFixed(2)+'<small>并发</small></span>';
+  const p95=num(value.p95_ms),cls=p95>=60000?" signal-danger":p95>=30000?" signal-warn":"";
+  return '<span class="signal'+cls+'" title="最近 5 分钟请求耗时 P95">'+(p95?(p95>=1000?(p95/1000).toFixed(1)+'s':'<1s'):"—")+'<small>P95</small></span>';
 }
 let quickBindingContext=null;
 function unboundIdentityCatalog(roster){
@@ -174,15 +194,15 @@ function treeHtml(){
     const firstKey=accounts[0].keys[0];
     const open=state.opened.has("e"+e.id)||!!q;
     const unassignedAction=e.emp_no||!hasMenu("roster")?"":button("绑定工作室","unassignedBind",e.id,"link");
-    rows.push([button((open?"▾ ":"▸ ")+e.name,"toggleNode","e"+e.id,"branch")+'<small class="sub">'+esc(e.emp_no)+'</small>'+trendIcon(firstKey.index,"employee",e.name)+unassignedAction,esc(e.emp_no?e.studio||"待分配":"待识别"),fmt(e.requests),tokenAmount(e.tokens),usd(e.cost)]);
+    rows.push([button((open?"▾ ":"▸ ")+e.name,"toggleNode","e"+e.id,"branch")+'<small class="sub">'+esc(e.emp_no)+'</small>'+trendIcon(firstKey.index,"employee",e.name)+unassignedAction,esc(e.emp_no?e.studio||"待分配":"待识别"),shortValue(e.short,"requests"),shortValue(e.short,"avg"),shortValue(e.short,"concurrency"),shortValue(e.short,"p95"),fmt(e.requests),tokenAmount(e.tokens),usd(e.cost)]);
     if(!open)continue;
     for(const a of accounts){
       const expanded=state.opened.has("a"+a.id)||!!q;
-      rows.push([button((expanded?"▾ ":"▸ ")+a.label,"toggleNode","a"+a.id,"branch account")+trendIcon(a.keys[0].index,"account",a.label),"平台账号",fmt(a.requests),tokenAmount(a.tokens),usd(a.cost)]);
-      if(expanded) for(const r of a.keys.filter(k=>ownerMatch||match(k.key_name)||match(k.key_id)))rows.push([button(r.key_name||("Key "+r.key_id),"keyDetail",r.index,"branch leaf")+trendIcon(r.index,"key",r.key_name),esc(r.group_name||"—"),fmt(r.requests),tokenAmount(r.tokens),usd(r.cost)]);
+      rows.push([button((expanded?"▾ ":"▸ ")+a.label,"toggleNode","a"+a.id,"branch account")+trendIcon(a.keys[0].index,"account",a.label),"平台账号",shortValue(a.short,"requests"),shortValue(a.short,"avg"),shortValue(a.short,"concurrency"),shortValue(a.short,"p95"),fmt(a.requests),tokenAmount(a.tokens),usd(a.cost)]);
+      if(expanded) for(const r of a.keys.filter(k=>ownerMatch||match(k.key_name)||match(k.key_id)))rows.push([button(r.key_name||("Key "+r.key_id),"keyDetail",r.index,"branch leaf")+trendIcon(r.index,"key",r.key_name),esc(r.group_name||"—"),shortValue(r.short_window||shortMetric(),"requests"),shortValue(r.short_window||shortMetric(),"avg"),shortValue(r.short_window||shortMetric(),"concurrency"),shortValue(r.short_window||shortMetric(),"p95"),fmt(r.requests),tokenAmount(r.tokens),usd(r.cost)]);
     }
   }
-  return table(["员工 / 平台账号 / Key","工作室 / 分组","请求数","Token","金额 USD"],rows);
+  return table(["员工 / 平台账号 / Key","工作室 / 分组","近 5 分钟请求数","平均耗时","估算平均并发","P95 耗时","请求数","Token","金额 USD"],rows);
 }
 function users(){
   const actions=hasMenu("roster")?button("新增员工并绑定","manualEmployeeBinding","","btn primary")+button("处理未识别","unassignedPicker","","btn"):"";
@@ -220,7 +240,7 @@ async function analyticsAction(action,value){
       if(r.key_id!=null)params.set("key_id",r.key_id);
       if(!r.null_group)params.set("group_name",r.group_name);
       const hours=r.recent_hours??await api("dashboard/key-hours?"+params);
-      if(seq===state.seq)drawer(r.key_name||("Key "+r.key_id),'<p class="sub">'+esc(r.platform_name||r.platform_id)+' · Key ID '+esc(r.key_id)+'</p><h3>最近五个活跃小时</h3>'+table(["北京时间","请求数","Token","金额 USD"],hours.map(h=>[esc(h.hour),fmt(h.requests),tokenAmount(h.tokens),usd(h.cost)])));
+      if(seq===state.seq){const live=r.short_window||shortMetric();drawer(r.key_name||("Key "+r.key_id),'<p class="sub">'+esc(r.platform_name||r.platform_id)+' · Key ID '+esc(r.key_id)+'</p><section class="short-detail"><h3>最近 5 分钟</h3><div class="short-grid"><div><small>完成请求</small>'+shortValue(live,"requests")+'</div><div><small>平均耗时</small><b>'+esc(live.avg_ms?fmt(live.avg_ms)+" ms":"—")+'</b></div><div><small>估算平均并发</small>'+shortValue(live,"concurrency")+'</div><div><small>P95 耗时</small>'+shortValue(live,"p95")+'</div></div><p class="hint">按完成时间落在最近 5 分钟的请求计算。并发按请求耗时区间与窗口的重叠时长估算。</p></section><h3>最近五个活跃小时</h3>'+table(["北京时间","请求数","Token","金额 USD"],hours.map(h=>[esc(h.hour),fmt(h.requests),tokenAmount(h.tokens),usd(h.cost)])));}
       return true;
     }
   }

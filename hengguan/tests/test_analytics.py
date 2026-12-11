@@ -21,10 +21,10 @@ def db(tmp_path,monkeypatch):
              [("A","account",1,"甲"),("B","account",1,"乙"),("B","key",1,"甲")]])
     return eng
 
-def put(c,p,i,k,m,t,when):
+def put(c,p,i,k,m,t,when,duration_ms=None):
     at=when-timedelta(hours=8)
     source.upsert(c,source.usage,[dict(platform_id=p,source_id=i,key_id=k,user_id=1,model=m,
-        group_name="组",at=at,tokens=t,cost=Decimal("0.000000000001")*t)])
+        group_name="组",at=at,duration_ms=duration_ms,tokens=t,cost=Decimal("0.000000000001")*t)])
     source.change_days(c,p,[at.date()])
 
 def report(c,user=ADMIN):
@@ -39,6 +39,22 @@ def test_month_boundaries_empty_and_unverified(db):
         assert m["verified_days"]==0
         empty=a.monthly(c,"2026-07",ADMIN,TODAY,["C"])
         assert empty["tokens"]==0 and empty["top_model"]=="暂无用量"
+
+def test_short_window_metrics_use_completed_intervals_and_thresholds(db):
+    now = datetime(2026, 11, 29, 20)
+    with db.begin() as c:
+        local_now = now + timedelta(hours=8)
+        put(c, "A", 11, 1, "X", 10, local_now - timedelta(minutes=4), 120000)
+        put(c, "A", 12, 1, "X", 10, local_now - timedelta(minutes=2), 10000)
+        put(c, "A", 13, 1, "X", 10, local_now - timedelta(seconds=30), None)
+        metric = a.short_window(c, ADMIN, "A", now=now)
+        item = metric[("甲", "A", 1, 1)]
+        assert item["requests"] == 3 and item["rpm"] == 0.6
+        assert item["avg_ms"] == 65000 and item["p95_ms"] == 120000
+        assert item["estimated"] == round((60000 + 10000) / 300000, 3)
+        assert item["level"] == "danger"
+        viewer = a.short_window(c, VIEWER, "A", now=now)
+        assert set(viewer) == set(metric)
 
 def test_replay_rollup_ownership_filters_import_and_exact_decimal(db):
     dt=datetime(2026,11,30,3)

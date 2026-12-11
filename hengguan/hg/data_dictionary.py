@@ -74,6 +74,7 @@ SCHEMA = {
         "group_name": "来源请求所属分组名称",
         "model": "请求使用的模型名称",
         "at": "来源请求创建时间（UTC）",
+        "duration_ms": "请求完成耗时（毫秒），来源缺失时为空",
         "tokens": "本次请求 Token 总数，含输入、输出、缓存写入及缓存读取",
         "cost": "本次请求实际费用（USD），取自 usage_logs.actual_cost",
     }),

@@ -12,6 +12,7 @@ from .auth import current_user, require_menu, check_menus
 from .db import engine
 from .identity import employees, ownership
 from . import daily as daily_rollup
+from . import ops
 from .rollup import hour, hourly, read_facts, source_slices, time_range
 from .source import platforms, source_keys, source_days, usage
 
@@ -20,6 +21,7 @@ CST=timezone(timedelta(hours=8))
 DAY=timedelta(days=1)
 OFFSET=timedelta(hours=8)
 ZERO=Decimal(0)
+SHORT_WINDOW=timedelta(minutes=5)
 
 def midnight(day):
     return datetime.combine(day, datetime.min.time())-OFFSET
@@ -49,6 +51,59 @@ def add(total,row):
     total["cost"]+=row.cost
     total["tokens"]+=int(row.tokens)
     total["requests"]+=int(row.requests)
+
+def short_level(metric, config):
+    requests = metric["requests"]
+    concurrent = metric["estimated"]
+    p95 = metric["p95_ms"]
+    danger = concurrent >= config["short_danger_concurrency"] or p95 >= config["short_danger_p95_ms"]
+    warn = danger or requests >= config["short_warn_requests"] or concurrent >= config["short_warn_concurrency"] or p95 >= config["short_warn_p95_ms"]
+    return "danger" if danger else "warn" if warn else ""
+
+def percentile(values, fraction):
+    if not values:
+        return 0
+    ordered = sorted(values)
+    return ordered[min(len(ordered)-1, max(0, int((len(ordered)-1) * fraction + 0.999999)))]
+
+def short_window(c, user, platform_id="", studio="", now=None):
+    """Aggregate completed requests and their clipped overlap in the last five minutes."""
+    now = now or datetime.now(CST).replace(tzinfo=None) - OFFSET
+    low = now - SHORT_WINDOW
+    joined, owner, _ = ownership(usage)
+    columns = [usage.c.platform_id, usage.c.user_id, usage.c.key_id, usage.c.at,
+               usage.c.duration_ms, owner.label("emp_no"), employees.c.name, employees.c.studio]
+    query = sa.select(*columns).select_from(joined).where(usage.c.at >= low, usage.c.at <= now)
+    if user["role"] == "viewer":
+        query = query.where(employees.c.studio == user["studio"])
+    if platform_id:
+        query = query.where(usage.c.platform_id == platform_id)
+    if studio:
+        query = query.where(employees.c.studio == ("" if studio == "__none__" else studio))
+    groups = {}
+    config = ops.config(c)
+    for row in c.execute(query):
+        key = (row.emp_no or "", row.platform_id, row.user_id, row.key_id)
+        metric = groups.setdefault(key, {"requests": 0, "durations": [], "overlap_ms": 0})
+        metric["requests"] += 1
+        duration = max(0, int(row.duration_ms or 0))
+        if row.duration_ms is not None:
+            metric["durations"].append(duration)
+        started = max(low, row.at - timedelta(milliseconds=duration))
+        metric["overlap_ms"] += max(0, (row.at - started).total_seconds() * 1000)
+    result = {}
+    for key, metric in groups.items():
+        durations = metric.pop("durations")
+        result[key] = {
+            "requests": metric["requests"],
+            "rpm": metric["requests"] / 5,
+            "avg_ms": round(sum(durations) / len(durations), 1) if durations else 0,
+            "p95_ms": percentile(durations, .95),
+            "duration_count": len(durations),
+            "estimated": round(metric["overlap_ms"] / 300000, 3),
+        }
+        result[key]["level"] = short_level(result[key], config)
+    return result
 
 def model_list(collection):
     return [dict(model=k,**v) for k,v in sorted(collection.items(),key=lambda x:(-x[1]["tokens"],x[0]))]
@@ -309,6 +364,10 @@ def user_keys(conn, days, user, platform_id, studio, names, today):
                     null_group=r.group_name is None,emp_no=r.owner or "",name=r.name or "未识别账号",
                     studio=r.studio or "",**tally())
             add(leaves[key],r)
+    short = short_window(conn, user, platform_id, studio)
+    for leaf in leaves.values():
+        key = (leaf["emp_no"], leaf["platform_id"], leaf["user_id"], leaf["key_id"])
+        leaf["short_window"] = short.get(key, {"requests":0,"rpm":0,"avg_ms":0,"p95_ms":0,"duration_count":0,"estimated":0,"level":""})
     return list(leaves.values())
 
 

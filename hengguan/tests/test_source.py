@@ -135,6 +135,12 @@ class SourceTests(unittest.TestCase):
         self.assertNotIn("full_prompt",sql)
         self.assertNotIn("messages",sql)
 
+    def test_usage_projection_is_compatible_with_latency_field_versions(self):
+        current = s.usage_select({**s.REQUIRED, "usage_logs": s.REQUIRED["usage_logs"] | {"duration_ms"}})
+        legacy = s.usage_select(s.REQUIRED)
+        self.assertIn("u.duration_ms", current)
+        self.assertIn("NULL AS duration_ms", legacy)
+
     def test_expired_and_active_lease(self):
         _,lease=s.acquire("a")
         with self.assertRaisesRegex(s.SourceError,"正在采集"):

@@ -45,6 +45,18 @@ def migrate():
             backfill_local(c)
             upsert(c,migrations,[dict(version=3,applied=auth.now())])
         auth.bootstrap_admin(c)
+    duration_added = False
+    with engine.begin() as c:
+        if not c.scalar(sa.select(migrations.c.version).where(migrations.c.version == 5)):
+            columns = {column["name"] for column in sa.inspect(c).get_columns("hg_usage")}
+            if "duration_ms" not in columns:
+                c.exec_driver_sql("ALTER TABLE hg_usage ADD COLUMN duration_ms BIGINT NULL")
+                duration_added = True
+            upsert(c, migrations, [dict(version=5, applied=auth.now())])
+    if duration_added and engine.dialect.name == "mysql":
+        from .schema_comments import synchronize
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+            synchronize(c, metadata, apply=True)
     if engine.dialect.name == "mysql":
         from .schema_comments import synchronize
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:

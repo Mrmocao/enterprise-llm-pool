@@ -88,6 +88,8 @@ docker compose exec web python -m hg.schema_comments --apply
 
 月报默认显示当月有调用的已归属员工。点击姓名或待归属区域可查看当月逐 Key 的请求数、Token 及费用。「含零调用员工」可查看全部名册成员。重新核对名册时，导入命令可加 --include-related 纳入同一已确认源账号下、姓名和工号均吻合的个人模型 Key。
 
+「用户与 API Key」明细还显示最近 5 分钟完成请求数、每分钟速率、平均耗时、按请求区间重叠估算的平均并发和 P95 耗时。员工与平台账号行汇总下属 Key，旧来源没有 `duration_ms` 时保留请求数并将耗时指标显示为零。默认关注阈值为 10 次请求、2 平均并发或 30 秒 P95，明显异常阈值为 5 平均并发或 60 秒 P95，管理员可在「异常触发规则」中调整。
+
 在「系统配置」填写 OpenAI 兼容服务的 API 地址（如 https://example.com/v1）、模型名、API Key、超时秒数和单批证据字符上限。「测试 API 连接」会按当前表单发出一条合成提问，校验返回的主题及引用，保存后供 Web 和 worker 共同使用。首次配置可从环境变量 `HG_LLM_BASE_URL`、`HG_LLM_API_KEY`、`HG_LLM_MODEL`、`HG_LLM_TIMEOUT`、`HG_LLM_MAX_CHARS` 读取。保存的 Key 由 `HG_SECRET_KEY` 加密；同一地址留空保留，更换地址时需重新填写该地址的 Key。
 
 「审计总结技能」可以编辑和恢复默认提示词。默认文件为 `skills/employee-work-summary/SKILL.md`。网页保存的版本存入应用专库，两端下次生成时都会读取。恢复默认后改用随包文件。

@@ -284,3 +284,4 @@ tbody tr:focus-within { background: var(--light); }
   .date-range { flex-basis:100%; }
   .date-range label { flex:1; min-width:0; }
 }
+.signal{display:inline-flex;align-items:baseline;gap:3px;color:var(--accent);font:600 12px var(--num)}.signal small{font:10px var(--sans);font-weight:500;color:var(--muted)}.signal-warn{color:#a26416}.signal-danger{color:#a33b2a}.short-detail{padding:14px 0;margin:12px 0;border-block:1px solid var(--line)}.short-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:10px}.short-grid>div{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:8px 10px;background:var(--subtle);border-radius:6px}.short-grid small{color:var(--muted)}

@@ -24,6 +24,11 @@ class AlertRules(BaseModel):
     night_start: int = Field(0, ge=0, le=23)
     night_end: int = Field(6, ge=0, le=23)
     night_hours: int = Field(4, ge=1, le=23)
+    short_warn_requests: int = Field(10, ge=1, le=1_000_000)
+    short_warn_concurrency: float = Field(2, ge=0, le=1_000_000)
+    short_warn_p95_ms: int = Field(30000, ge=0, le=86_400_000)
+    short_danger_concurrency: float = Field(5, ge=0, le=1_000_000)
+    short_danger_p95_ms: int = Field(60000, ge=0, le=86_400_000)
 
     def saved_fields(self):
         # Older clients send the full threshold form without the switch.

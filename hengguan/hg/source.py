@@ -35,7 +35,8 @@ source_keys = sa.Table("hg_source_keys", metadata, *identity_cols(),
     C("user_id", sa.BigInteger), C("name", sa.String(160), nullable=False))
 usage = sa.Table("hg_usage", metadata, *identity_cols(), C("user_id", sa.BigInteger),
     C("key_id", sa.BigInteger), C("group_name", sa.String(128)), C("model", sa.String(255), nullable=False),
-    C("at", stamp, nullable=False), C("tokens", sa.BigInteger, nullable=False), C("cost", money, nullable=False),
+    C("at", stamp, nullable=False), C("duration_ms", sa.BigInteger),
+    C("tokens", sa.BigInteger, nullable=False), C("cost", money, nullable=False),
     sa.Index("ix_hgu_platform_at", "platform_id", "at"), sa.Index("ix_hgu_at", "at"))
 audit_events = sa.Table("hg_audit_events", metadata, *identity_cols(), C("user_id", sa.BigInteger),
     C("key_id", sa.BigInteger), C("at", stamp, nullable=False), C("text", sa.Text),
@@ -62,7 +63,7 @@ REQUIRED = {
 AUDIT = {"id", "user_id", "api_key_id", "created_at"}
 TOKEN_SQL = "(u.input_tokens::bigint + u.output_tokens + u.cache_creation_tokens + u.cache_read_tokens)"
 USAGE_SELECT = f"""SELECT u.id AS source_id,u.user_id,u.api_key_id AS key_id, g.name AS group_name,
- u.model,u.created_at AS at, {TOKEN_SQL} AS tokens,u.actual_cost AS cost
+ u.model,u.created_at AS at,u.duration_ms, {TOKEN_SQL} AS tokens,u.actual_cost AS cost
  FROM public.usage_logs u LEFT JOIN public.groups g ON g.id=u.group_id"""
 BATCH_SIZE = 3000
 
@@ -159,6 +160,13 @@ def inspect_source(pg):
         if missing:
             raise SourceError(f"源表 {table} 缺少字段 {', '.join(sorted(missing))}",422)
     return schema
+
+def usage_select(schema):
+    """Build the usage projection while accepting older sources without latency."""
+    duration = "u.duration_ms" if "duration_ms" in schema.get("usage_logs", {}) else "NULL AS duration_ms"
+    return f"""SELECT u.id AS source_id,u.user_id,u.api_key_id AS key_id, g.name AS group_name,
+ u.model,u.created_at AS at,{duration}, {TOKEN_SQL} AS tokens,u.actual_cost AS cost
+ FROM public.usage_logs u LEFT JOIN public.groups g ON g.id=u.group_id"""
 
 def connection_test(pid):
     with open_source(get_platform(pid)) as pg:
@@ -338,7 +346,7 @@ def collect(pid,day:date|None=None,batch_size=BATCH_SIZE,max_batches=1):
             schema=inspect_source(pg)
             refresh_dimensions(pg,pid,token)
             counts={}
-            for stream,base in (("usage",USAGE_SELECT),("audit",audit_select(schema))):
+            for stream,base in (("usage",usage_select(schema)),("audit",audit_select(schema))):
                 counts[stream]=ingest_stream(pg,pid,token,stream,base,day,batch_size,max_batches)
             stream=prompt_extract.STREAM
             counts[stream]=prompt_extract.ingest(pg,pid,token,schema,day=day,

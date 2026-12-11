@@ -30,6 +30,8 @@ DEFAULTS = {
     "spike_factor": 3.0, "min_requests": 20,
     "high_cost_factor": 3.0, "min_cost": 5.0,
     "night_enabled": True, "night_start": 0, "night_end": 6, "night_hours": 4,
+    "short_warn_requests": 10, "short_warn_concurrency": 2.0, "short_warn_p95_ms": 30000,
+    "short_danger_concurrency": 5.0, "short_danger_p95_ms": 60000,
 }
 
 
