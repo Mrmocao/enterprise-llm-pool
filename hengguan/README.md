@@ -44,7 +44,7 @@ Invoke-RestMethod http://127.0.0.1:60287/health
 
 ## 数据库元数据说明维护
 
-新建中控台 MySQL 专库时，表结构自带中文 COMMENT。已有专库在部署新版后首次启动时执行迁移 v4，按表补齐空注释，保留人工填写的说明。迁移需要专库的 ALTER 权限，请在业务低峰升级。遇到元数据锁超时，可在占锁事务结束后重新启动或运行补齐命令。
+新建中控台 MySQL 专库时，表结构自带中文 COMMENT。已有专库在部署新版后首次启动时执行迁移 v4，按表补齐空注释，并执行迁移 v5 增加 `hg_usage.duration_ms`，保留人工填写的说明。两项迁移需要专库的 ALTER 权限，请在业务低峰升级。遇到元数据锁超时，可在占锁事务结束后重新启动或运行补齐命令。
 
 在新版应用目录中可运行以下命令。第一条列出当前专库缺少的注释，第二条补齐。验收时可直接在数据库客户端执行 `SHOW FULL COLUMNS FROM hg_usage` 查看 Comment 列。
 
@@ -61,7 +61,7 @@ docker compose exec web python -m hg.schema_comments --apply
 
 1. 创建**新的**专用 MySQL 数据库，名称以 `hengguan_` 开头，字符集为 utf8mb4，排序规则为 utf8mb4_bin。仅向应用账号授予该库的建表及读写权限。MySQL 连接字符串中用户名和密码中的保留字符需要 URL 编码。
 2. 用 `python -m pip install -r requirements.txt` 安装依赖。复制 `.env.example` 为 `.env`，填写至少 12 字符的管理员密码和模拟器密钥。可将 HG_DATABASE_URL 留空，登录后通过网页配置 MySQL。运行 `python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"` 得到新的 `HG_SECRET_KEY`，用于加密来源连接密码。配置应存放于受限目录或宿主机密钥管理系统。
-3. 执行启动脚本，或者在能够访问两个数据库的 Docker 宿主运行 `docker compose up --build -d`。首次启动创建应用表、运行 v2 员工用量索引升级，并在 hg_migrations 登记版本。Compose 默认监听 0.0.0.0:60287，可在 .env 设置 HG_LISTEN_ADDRESS=127.0.0.1 限制为本机，企业网络访问时由 TLS 反向代理提供入口，将 `HG_SECURE_COOKIE=1` 并保留原始 Host。4.6.2 已实测原生启动及 Compose 构建、健康检查与重建。
+3. 执行启动脚本，或者在能够访问两个数据库的 Docker 宿主运行 `docker compose up --build -d`。首次启动创建应用表、运行 v2 员工用量索引升级，并在 `hg_migrations` 登记版本。升级到包含短窗指标的版本时还会执行 v5，为 `hg_usage` 增加可空的 `duration_ms` 字段。Compose 默认监听 0.0.0.0:60287，可在 .env 设置 HG_LISTEN_ADDRESS=127.0.0.1 限制为本机，企业网络访问时由 TLS 反向代理提供入口，将 `HG_SECURE_COOKIE=1` 并保留原始 Host。4.6.2 已实测原生启动及 Compose 构建、健康检查与重建。
 4. 在「平台管理」新增 PostgreSQL 来源，优先用具有 SELECT 权限的专用源账号和 `sslmode=verify-full`。在 PostgreSQL 内网环境可按实际证书配置选择连接模式。服务以只读事务检查 users、api_keys、groups、usage_logs 和审计表。暂停后历史数据仍可查询。
 5. 首次完整回补执行 `python -m hg.backfill 平台ID`。可选 `--priority-month 2026-09`。中断后原命令重跑，会跳过已核对的完整日期，按平台与事实 ID 去重。worker 约每分钟续采，跨天核对昨日，并滚动复查较早日期。按月查看覆盖日期、已核对天数及未识别用量。
 6. 接入已有专库后，使用该库原有的管理员登录，在「管理 → 用户管理」核对账号。新建空库可使用部署时配置的初始管理员。
@@ -88,7 +88,7 @@ docker compose exec web python -m hg.schema_comments --apply
 
 月报默认显示当月有调用的已归属员工。点击姓名或待归属区域可查看当月逐 Key 的请求数、Token 及费用。「含零调用员工」可查看全部名册成员。重新核对名册时，导入命令可加 --include-related 纳入同一已确认源账号下、姓名和工号均吻合的个人模型 Key。
 
-「用户与 API Key」明细还显示最近 5 分钟完成请求数、每分钟速率、平均耗时、按请求区间重叠估算的平均并发和 P95 耗时。员工与平台账号行汇总下属 Key，旧来源没有 `duration_ms` 时保留请求数并将耗时指标显示为零。默认关注阈值为 10 次请求、2 平均并发或 30 秒 P95，明显异常阈值为 5 平均并发或 60 秒 P95，管理员可在「异常触发规则」中调整。
+「用户与 API Key」明细还显示最近 5 分钟完成请求数、每分钟速率、平均耗时、按请求区间重叠估算的平均并发和 P95 耗时。员工与平台账号行汇总下属 Key。源 PostgreSQL 没有 `usage_logs.duration_ms` 时，采集仍可继续，保留请求数并将耗时指标显示为零。默认关注阈值为 10 次请求、2 平均并发或 30 秒 P95，明显异常阈值为 5 平均并发或 60 秒 P95，管理员可在「异常触发规则」中调整。平均耗时和 P95 只使用有耗时记录的请求，估算并发按请求完成时间与耗时区间在五分钟窗口中的重叠时长计算。
 
 在「系统配置」填写 OpenAI 兼容服务的 API 地址（如 https://example.com/v1）、模型名、API Key、超时秒数和单批证据字符上限。「测试 API 连接」会按当前表单发出一条合成提问，校验返回的主题及引用，保存后供 Web 和 worker 共同使用。首次配置可从环境变量 `HG_LLM_BASE_URL`、`HG_LLM_API_KEY`、`HG_LLM_MODEL`、`HG_LLM_TIMEOUT`、`HG_LLM_MAX_CHARS` 读取。保存的 Key 由 `HG_SECRET_KEY` 加密；同一地址留空保留，更换地址时需重新填写该地址的 Key。
 

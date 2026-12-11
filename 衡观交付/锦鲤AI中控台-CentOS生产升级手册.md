@@ -109,7 +109,7 @@ zcat "$BACKUP/console.sql.gz" | awk '/CREATE TABLE.*hg_migrations/{seen=1} END{e
 
 ## 4. 先切 Web，确认原库，再启 worker
 
-Web 启动时会自动建表并检查索引迁移。v4.7.2 首次启动还会补齐 MySQL 专库的表和字段注释。升级前确认应用账号在该库有 ALTER 权限。首次迁移可能耗时，期间观察 `"${NEW_DC[@]}" logs --tail=80 web`。下面的检查从容器内部读取健康接口，避免代理缓存或 DNS 指向旧机造成误判。
+Web 启动时会自动建表并检查索引迁移。v4.7.2 首次启动还会补齐 MySQL 专库的表和字段注释，并执行 v5 迁移增加 `hg_usage.duration_ms`。升级前确认应用账号在该库有 ALTER 权限。首次迁移可能耗时，期间观察 `"${NEW_DC[@]}" logs --tail=80 web`。下面的检查从容器内部读取健康接口，避免代理缓存或 DNS 指向旧机造成误判。
 
 ```bash
 "${NEW_DC[@]}" up -d --no-deps --no-build web
@@ -135,6 +135,19 @@ if db != sys.argv[1]:
     raise SystemExit("当前库与升级前记录不符")
 print("已连接预期专库", db)
 PY
+"${NEW_DC[@]}" exec -T web python - "$DB_NAME" <<'PY'
+import sys
+from hg.db import engine
+from sqlalchemy import inspect
+with engine.connect() as c:
+    versions = {row[0] for row in c.exec_driver_sql("SELECT version FROM hg_migrations")}
+    columns = {row["name"]: row for row in inspect(c).get_columns("hg_usage")}
+if not {4, 5}.issubset(versions):
+    raise SystemExit(f"迁移版本不完整: {sorted(versions)}")
+if "duration_ms" not in columns or not columns["duration_ms"]["nullable"]:
+    raise SystemExit("hg_usage.duration_ms 缺失或不是可空字段")
+print("已核对 v4、v5 迁移和 duration_ms 字段")
+PY
 ```
 
 用原管理员从**原生产访问地址**登录，核对「管理 → 中控台数据库」生效的主机、端口和库名，抽查第 1 节记录的历史 Key 和用量。若返回 `setup`、显示首次配置或历史数据为空，保持 worker 停止，检查项目名、卷、原密钥和连接。核对通过后继续。
@@ -151,6 +164,7 @@ PY
 | --- | --- |
 | 生产入口与历史数据 | 从原域名访问 `/health`，版本为 `4.7.2`、状态为 `ok`、存储为 `mysql`。原管理员能登录，名册及已结算日期的对账样本与升级前一致。 |
 | 采集 | 只有一个预期 worker 在采集。等至少一个采集周期（通常约一分钟），查看 worker 日志及管理页最近采集状态；有新调用时，核对指定 Key 的增量及小时趋势。 |
+| 短窗指标 | 在「用户与 API Key」展开同一员工、平台账号和 Key，核对近 5 分钟请求数、平均耗时、估算平均并发和 P95。源表没有 `duration_ms` 时，确认请求数仍可用，耗时指标显示为零或无值。管理员修改阈值后，状态颜色和「异常触发规则」中的数值一致。 |
 | 登录与菜单授权 | 原管理员可打开「管理 → 用户管理」。用已有工作室查看者抽查同一月份，确认只看见本工作室数据。用仅获「月度报告」的普通测试账号核对跨工作室月报，并直接访问 `/api/consoleUsers` 确认返回 403。 |
 | 未识别身份处理入口 | 用管理员账号打开「用户与 API Key → 处理未识别」，核对当前筛选范围与数据。有待处理条目时打开「绑定员工」，核对平台、Key 或账号 ID 以及可选员工后关闭窗口即可完成只读验收。当前范围无条目时应显示空状态。 |
 | 提问采集与查询 | 使用「版本与更新」中的运行提交核对目标修订。同为 4.7.2 的提交可以包含不同的采集规则。管理员选一条用户名、Key 名称和正文符合规则的源事件，在「原始提交」按平台和日期核对，再在「去重提问」按同一组名称查询首次、最近出现时间和次数。若该平台配置了采集组合，样本须在清单内。 |
