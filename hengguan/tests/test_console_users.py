@@ -81,3 +81,16 @@ def test_menu_insert_failure_rolls_back_new_account():
                 assert conn.scalar(select(table.c.username).where(table.c.username == new["username"])) is None
         assert manager.get("/api/me").is_success
         assert manager.post("/api/consoleUsers", json=new).status_code == 201
+
+
+def test_viewer_creation_requires_and_persists_studio_scope():
+    with TestClient(app) as manager, TestClient(app) as viewer:
+        save_user("viewer-manager", "console-test-password", "admin", replace=True)
+        login(manager, "viewer-manager").raise_for_status()
+        payload = {"username":"scoped-viewer", "password":"console-test-password",
+                   "role":"viewer", "menus":["monthly"], "studio":"甲组"}
+        assert manager.post("/api/consoleUsers", json={**payload, "studio":""}).status_code == 422
+        assert manager.post("/api/consoleUsers", json=payload).status_code == 201
+        row = next(row for row in manager.get("/api/consoleUsers").json()["users"]
+                   if row["username"] == payload["username"])
+        assert row == {"username":"scoped-viewer", "role":"viewer", "studio":"甲组", "menus":["monthly"]}

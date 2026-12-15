@@ -56,6 +56,63 @@ def test_short_window_metrics_use_completed_intervals_and_thresholds(db):
         viewer = a.short_window(c, VIEWER, "A", now=now)
         assert set(viewer) == set(metric)
 
+def test_peak_by_identity_and_time_window(db):
+    now = datetime(2026, 11, 30, 18)
+    with db.begin() as c:
+        for i in range(21):
+            put(c, "A", i, 1, "X", 10, now.replace(hour=17, minute=20, second=15), 15000)
+        for i, (pid, kid) in enumerate([("A", 2), ("A", 3), ("A", 3), ("B", 1)], 30):
+            put(c, pid, i, kid, "X", 10, now, 10000)
+        put(c, "B", 40, 2, "X", 10, now, 10000)
+        all_rows = a.short_window(c, ADMIN, now=now-a.OFFSET, include_groups=True)
+        person = all_rows[("甲",)]
+        assert (person["peak_concurrency"], person["daily_peak_concurrency"]) == (4, 21)
+        assert person["daily_peak_at"] == "2026-11-30T17:20:00"
+        assert person["peak_at"] == "2026-11-30T17:59:50"
+        assert all_rows[("甲", "A", 1)]["peak_concurrency"] == 3
+        idle = all_rows[("甲", "A", 1, 1)]
+        assert idle["peak_concurrency"] == 0 and idle["daily_peak_concurrency"] == 21
+        assert all_rows[("乙",)]["peak_concurrency"] == 1
+        scoped = a.short_window(c, VIEWER, "B", now=now-a.OFFSET, include_groups=True)
+        assert ("乙",) not in scoped and scoped[("甲",)]["peak_concurrency"] == 1
+
+
+def test_peak_midnight_touching_and_ties(db):
+    day = datetime(2026, 11, 30)
+    with db.begin() as c:
+        for i, (offset, ms) in enumerate([(-180, 1000), (-30, 20000), (-30, 20000),
+                                           (10, 40000), (20, 10000), (30, None),
+                                           (40, 0), (121, 120000)], 1):
+            put(c, "A", i, 1, "X", 10, day+timedelta(seconds=offset), ms)
+        metric = a.short_window(c, ADMIN, now=day-a.OFFSET+timedelta(minutes=2))[("甲","A",1,1)]
+        assert metric["peak_concurrency"] == 2
+        assert metric["peak_at"] == "2026-11-29T23:59:10"
+        assert metric["daily_peak_concurrency"] == 1
+        assert metric["daily_peak_at"] == "2026-11-30T00:00:00"
+
+
+def test_peak_matches_direct_overlap_count():
+    from random import Random
+    rng = Random(21)
+    midnight = a.midnight(TODAY)
+    for minutes in (2, 5, 10, 50):
+        now = midnight + timedelta(minutes=minutes)
+        low = now - a.SHORT_WINDOW
+        intervals = []
+        metric = a._Concurrency()
+        for age in sorted(rng.randrange(0, max(300, minutes*60)+1) for _ in range(200)):
+            end = now - timedelta(seconds=age)
+            duration = rng.randrange(1, 150000)
+            intervals.append((end-timedelta(milliseconds=duration), end))
+            metric.feed(end, duration, low, midnight)
+        for bound, peak, stamp in [(low, metric.peak, metric.peak_at),
+                                   (midnight, metric.daily_peak, metric.daily_at)]:
+            times = {max(start, bound) for start, end in intervals if end > bound}
+            counts = {t: sum(start <= t < end for start, end in intervals) for t in times}
+            assert peak == max(counts.values())
+            assert stamp == min(t for t in times if counts[t] == peak)
+
+
 def test_replay_rollup_ownership_filters_import_and_exact_decimal(db):
     dt=datetime(2026,11,30,3)
     def seed(c):

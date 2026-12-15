@@ -251,7 +251,8 @@ class MenuSelection(BaseModel):
 
 
 class NewUser(MenuSelection):
-    role: Literal["member", "admin"] = "member"
+    role: Literal["member", "viewer", "admin"] = "member"
+    studio: str = Field(default="", max_length=100)
     password: str = Field(min_length=12, max_length=1024)
 
 
@@ -281,16 +282,22 @@ def create_user(data: NewUser, _=Depends(admin)):
     username = data.username.strip()
     if not username or not username.isprintable():
         raise HTTPException(422, "请输入有效用户名")
+    studio = data.studio.strip()
+    if data.role == "viewer" and not studio:
+        raise HTTPException(422, "工作室查看者必须指定工作室")
+    if data.role != "viewer":
+        studio = ""
     menus = validate_menus(data.role, data.menus)
     password_hash = hash_password(data.password)
     try:
         with account_connection("create_user", management_db, write=True) as conn:
-            conn.execute(users.insert().values(username=username, role=data.role, studio="",
+            conn.execute(users.insert().values(username=username, role=data.role, studio=studio,
                                                password_hash=password_hash))
-            if data.role == "member":
+            if data.role in ("member", "viewer"):
                 conn.execute(menu_access.insert().values(username=username, menus=menus))
     except IntegrityError as exc:
-        if management_db.dialect.name == "mysql" and exc.orig.args[0] != 1062:
+        code = exc.orig.args[0] if getattr(exc.orig, "args", ()) else None
+        if management_db.dialect.name == "mysql" and code != 1062:
             raise
         raise HTTPException(409, "用户名已存在") from exc
     return {"username": username}

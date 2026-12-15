@@ -12,6 +12,7 @@ function evidenceDates(record){
 }
 
 function llmSettings(config) {
+  if(config?.error) return panel("LLM 模型配置", '<p class="error">'+esc(config.error)+'</p><p class="hint">预算与提醒仍可单独使用。点击页面重试可重新读取模型配置。</p>');
   const toggle = (name, label) => '<label class="llm-toggle"><input type="checkbox" name="'+name+'" '+(config[name]?'checked':'')+'>'+label+'</label>';
   const controls = [
     field("API 地址", input("base_url",config.base_url,"url",'required placeholder="https://…/v1"')),

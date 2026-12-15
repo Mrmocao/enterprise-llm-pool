@@ -1,5 +1,6 @@
 import csv
 import io
+import heapq
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -66,44 +67,85 @@ def percentile(values, fraction):
     ordered = sorted(values)
     return ordered[min(len(ordered)-1, max(0, int((len(ordered)-1) * fraction + 0.999999)))]
 
-def short_window(c, user, platform_id="", studio="", now=None):
-    """Aggregate completed requests and their clipped overlap in the last five minutes."""
-    now = now or datetime.now(CST).replace(tzinfo=None) - OFFSET
+class _Concurrency:
+    """Scan completions newest first. The heap holds overlapping start times."""
+    def __init__(self):
+        self.starts = []
+        self.peak = self.daily_peak = self.requests = self.overlap_ms = 0
+        self.peak_at = self.daily_at = None
+        self.durations = []
+
+    def feed(self, end, duration, low, midnight_at):
+        if end >= low:
+            self.requests += 1
+            if duration is not None and duration >= 0:
+                self.durations.append(duration)
+        if not duration or duration < 0:
+            return
+
+        # Use integer microseconds relative to midnight. Negating makes the
+        # latest start the heap root. Touching [start, end) intervals never overlap.
+        elapsed = end - midnight_at
+        finish = (elapsed.days * 86400 + elapsed.seconds) * 1000000 + elapsed.microseconds
+        # An invalidly large duration must not create an unbounded datetime.
+        # Clipping at the earliest requested boundary preserves overlap counts
+        # while keeping the heap values within the scanned time range.
+        boundary = low if low < midnight_at else midnight_at
+        boundary_elapsed = boundary - midnight_at
+        boundary_us = (boundary_elapsed.days * 86400 + boundary_elapsed.seconds) * 1000000 + boundary_elapsed.microseconds
+        start = max(boundary_us, finish - duration * 1000)
+        while self.starts and -self.starts[0] >= finish:
+            heapq.heappop(self.starts)
+        heapq.heappush(self.starts, -start)
+        count = len(self.starts)
+        # All active intervals overlap from their latest start up to this end.
+        # Equal peaks encountered later in the scan occurred earlier in time.
+        if end > midnight_at and count >= self.daily_peak:
+            self.daily_peak = count
+            self.daily_at = midnight_at + timedelta(microseconds=max(0, -self.starts[0]))
+        if end > low:
+            self.overlap_ms += min(duration, (end - low).total_seconds() * 1000)
+            if count >= self.peak:
+                self.peak = count
+                self.peak_at = max(low, midnight_at + timedelta(microseconds=-self.starts[0]))
+
+    def summary(self, config):
+        def local(t):
+            return (t + OFFSET).isoformat(timespec="seconds") if t else None
+
+        metric = dict(requests=self.requests, rpm=self.requests / 5,
+                      avg_ms=round(sum(self.durations) / len(self.durations), 1) if self.durations else 0,
+                      p95_ms=percentile(self.durations, .95), duration_count=len(self.durations),
+                      estimated=round(self.overlap_ms / 300000, 3),
+                      peak_concurrency=self.peak, peak_at=local(self.peak_at),
+                      daily_peak_concurrency=self.daily_peak, daily_peak_at=local(self.daily_at))
+        metric["level"] = short_level(metric, config)
+        return metric
+
+
+def short_window(c, user, platform_id="", studio="", now=None, include_groups=False):
+    """Five-minute statistics and today's peaks from completed usage logs (UTC)."""
+    now = now or datetime.now(timezone.utc).replace(tzinfo=None)
     low = now - SHORT_WINDOW
+    daily_low = midnight((now + OFFSET).date())
     joined, owner, _ = ownership(usage)
-    columns = [usage.c.platform_id, usage.c.user_id, usage.c.key_id, usage.c.at,
-               usage.c.duration_ms, owner.label("emp_no"), employees.c.name, employees.c.studio]
-    query = sa.select(*columns).select_from(joined).where(usage.c.at >= low, usage.c.at <= now)
-    if user["role"] == "viewer":
-        query = query.where(employees.c.studio == user["studio"])
+    query = sa.select(usage.c.platform_id, usage.c.user_id, usage.c.key_id, usage.c.at,
+                      usage.c.duration_ms, owner).select_from(joined).where(
+                          usage.c.at >= min(low, daily_low), usage.c.at <= now)
     if platform_id:
         query = query.where(usage.c.platform_id == platform_id)
-    if studio:
-        query = query.where(employees.c.studio == ("" if studio == "__none__" else studio))
-    groups = {}
+    query = studio_scope(query, user, studio).order_by(usage.c.at.desc())
     config = ops.config(c)
-    for row in c.execute(query):
-        key = (row.emp_no or "", row.platform_id, row.user_id, row.key_id)
-        metric = groups.setdefault(key, {"requests": 0, "durations": [], "overlap_ms": 0})
-        metric["requests"] += 1
-        duration = max(0, int(row.duration_ms or 0))
-        if row.duration_ms is not None:
-            metric["durations"].append(duration)
-        started = max(low, row.at - timedelta(milliseconds=duration))
-        metric["overlap_ms"] += max(0, (row.at - started).total_seconds() * 1000)
-    result = {}
-    for key, metric in groups.items():
-        durations = metric.pop("durations")
-        result[key] = {
-            "requests": metric["requests"],
-            "rpm": metric["requests"] / 5,
-            "avg_ms": round(sum(durations) / len(durations), 1) if durations else 0,
-            "p95_ms": percentile(durations, .95),
-            "duration_count": len(durations),
-            "estimated": round(metric["overlap_ms"] / 300000, 3),
-        }
-        result[key]["level"] = short_level(result[key], config)
-    return result
+    groups = defaultdict(_Concurrency)
+    with c.execute(query.execution_options(yield_per=2000)) as rows:
+        for pid, uid, kid, end, duration, emp in rows:
+            account = (emp or "", pid, uid)
+            groups[account + (kid,)].feed(end, duration, low, daily_low)
+            if include_groups:
+                groups[account].feed(end, duration, low, daily_low)
+                if emp:
+                    groups[(emp,)].feed(end, duration, low, daily_low)
+    return {key: metric.summary(config) for key, metric in groups.items()}
 
 def model_list(collection):
     return [dict(model=k,**v) for k,v in sorted(collection.items(),key=lambda x:(-x[1]["tokens"],x[0]))]
@@ -364,10 +406,16 @@ def user_keys(conn, days, user, platform_id, studio, names, today):
                     null_group=r.group_name is None,emp_no=r.owner or "",name=r.name or "未识别账号",
                     studio=r.studio or "",**tally())
             add(leaves[key],r)
-    short = short_window(conn, user, platform_id, studio)
+    if not leaves:
+        return []
+    metrics = short_window(conn, user, platform_id, studio, include_groups=True)
+    empty = _Concurrency().summary(ops.DEFAULTS)
     for leaf in leaves.values():
-        key = (leaf["emp_no"], leaf["platform_id"], leaf["user_id"], leaf["key_id"])
-        leaf["short_window"] = short.get(key, {"requests":0,"rpm":0,"avg_ms":0,"p95_ms":0,"duration_count":0,"estimated":0,"level":""})
+        account = (leaf["emp_no"], leaf["platform_id"], leaf["user_id"])
+        employee = (leaf["emp_no"],) if leaf["emp_no"] else account
+        leaf["short_window"] = metrics.get(account + (leaf["key_id"],), empty)
+        leaf["short_window_account"] = metrics.get(account, empty)
+        leaf["short_window_employee"] = metrics.get(employee, empty)
     return list(leaves.values())
 
 

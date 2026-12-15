@@ -426,8 +426,20 @@ function rules(){
     +'<p class="sub rule-baseline">历史均值取前四周同一星期、同一小时有记录的样本。基线缺失或为零时，倍数规则暂不触发。</p><div class="rule-actions"><p class="form-error error" role="alert"></p><span role="status" data-changes></span><button class="link" type="reset" hidden>撤销修改</button><button class="btn primary">保存触发规则</button></div></form>';
 }
 function settings(){
-  const d=state.data;
-  return heading("配置审计模型、归档计划、预算与提醒。")+llmSettings(d.llm)+panel("预算与提醒",'<form data-form="settings" class="formgrid">'+field("月度预算（USD）",input("budget",d.budget,"number",'required step="0.01" min="0.01"'))+'<label class="rowitem pair">邮件提醒<input class="switch" type="checkbox" name="email_enabled" '+(d.email_enabled?'checked':'')+'></label><div class="pair"><span>报表时区</span><b>Asia/Shanghai</b></div><button class="btn primary">保存设置</button></form>');
+  return heading("配置审计模型、归档计划、预算与提醒。")+'<div class="stack"><div id="setting-llm"></div><div id="setting-budget"></div></div>';
+}
+async function loadSetting(key){
+  const host=$("#setting-"+key),llm=key==="llm",title=llm?"模型与技能":"预算与提醒";
+  host.innerHTML=panel(title,'<div role="status">正在加载…</div>');
+  try{
+    const data=await api(llm?"settings/llm":"settings","GET",undefined,state.requests.get("page").signal);
+    if(host.isConnected)host.innerHTML=llm?llmSettings(data):budgetSettings(data);
+  }catch(err){
+    if(host.isConnected)host.innerHTML=panel(title,'<p class="error">'+esc(err.message)+'</p>'+button("重试","retrySetting",key));
+  }
+}
+function budgetSettings(d){
+  return panel("预算与提醒",'<form data-form="settings" class="formgrid">'+field("月度预算（USD）",input("budget",d.budget,"number",'required step="0.01" min="0.01"'))+'<label class="rowitem pair">邮件提醒<input class="switch" type="checkbox" name="email_enabled" '+(d.email_enabled?'checked':'')+'></label><div class="pair"><span>报表时区</span><b>Asia/Shanghai</b></div><button class="btn primary">保存设置</button></form>');
 }
 async function opsAction(action,v,element){
   switch(action){

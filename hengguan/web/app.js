@@ -14,7 +14,11 @@ function sideNav(){
 }
 async function loadPage(){
   const p=state.page,seq=++state.seq;
+  state.requests.get("page")?.abort();
+  const controller=new AbortController();
+  state.requests.set("page",controller);
   resetMonitor();
+  dailyResize.disconnect();
   state.data=null;
   document.body.classList.remove("signedout");
   if($("#side").classList.contains("open"))setMobileNav(false);
@@ -28,15 +32,29 @@ async function loadPage(){
     render();
     return;
   }
-  $("#app").innerHTML=heading("")+panel("正在读取数据",'<div class="sub" role="status">加载中…</div>');
+  $("#app").innerHTML=heading("")+panel("正在读取数据",'<div class="skeleton-stack" role="status" aria-label="正在加载"><span></span><span></span><span></span></div>');
   const periodParams=new URLSearchParams({period:state.auditPeriod,limit:20,q:auditSearch});
   if(state.auditPeriod==="day" && state.auditDay)periodParams.set("start_day",state.auditDay);
   const path=["overview","usage","users","monthly"].includes(p)?"dashboard?"+query(p==="monthly"):(p==="audit"?(state.auditPeriod==="last"?"audit?limit=20&review="+state.auditFilter:state.auditPeriod==="history"?archivePath():"activity?"+periodParams):p);
   try{
-    const data=p==="settings" ? await Promise.all([api(path),api("settings/llm")]).then(([budget,llm])=>({...budget,llm})) : await api(path);
+    if(p==="settings"){
+      state.data={};
+      render();
+      await Promise.all(["budget","llm"].map(loadSetting));
+      return;
+    }
+    const cacheable=p==="overview"||p==="usage"||p==="monthly";
+    const cached=cacheable && state.cache.get(path);
+    const fresh=cached && cached.expires>Date.now();
+    const data=fresh?cached.value:await api(path,"GET",undefined,controller.signal);
     if(seq!==state.seq||!state.me)return;
+    if(cacheable&&!fresh){
+      if(state.cache.size>=6)state.cache.delete(state.cache.keys().next().value);
+      state.cache.set(path,{value:data,expires:Date.now()+15000});
+    }
     state.data=data;render();
   }catch(err){
+    if(err.name==="AbortError")return;
     if(seq!==state.seq||!state.me)return;
     $("#app").innerHTML=heading("")+panel("无法读取页面",'<p class="error">'+esc(err.message)+'</p>'+button("重试","retry"));
   }
@@ -45,6 +63,7 @@ function render(){
   if(state.data){
     $("#app").innerHTML=views[state.page]();
     if($("#record-list"))return openRecordSearch();
+    observeDaily();
     loadMonitor();
   }
 }
@@ -55,6 +74,11 @@ function instanceLabel(){
   return [deployment.instance,mode,location.host].filter(Boolean).join(" · ");
 }
 function showLogin(){
+  state.requests.get("page")?.abort();
+  resetMonitor();
+  dailyResize.disconnect();
+  state.cache.clear();
+  Object.assign(state,{platform_id:"",studio:"",month:"",monthStudio:null,search:"",opened:new Set()});
   state.seq++;
   state.data=null;
   state.auditPeriod="week";
@@ -88,6 +112,7 @@ document.addEventListener("click",async e=>{
     if(a.startsWith("update-")){await updateAction(a,v);return;}
     if(a==="logout"){await api("logout","POST",{});state.me=null;state.data=null;showLogin();return;}
     if(a==="menu"){setMobileNav(true);return;}
+    if(a==="retrySetting"){await loadSetting(v);return;}
     if(a==="retry"){await loadPage();return;}
     if(monitorAction(a,v,t))return;
     if(await analyticsAction(a,v))return;
@@ -107,10 +132,7 @@ document.addEventListener("keydown",e=>{
 document.addEventListener("change",async e=>{
   const t=e.target;
   try{
-    if(t.name==="role" && t.form?.dataset.form==="createUser"){
-      t.form.querySelector("fieldset").hidden=t.value==="admin";
-      return;
-    }
+
     if(t.closest(".pool-filters")){updatePoolRows();return;}
     if(["days","platform_id","studio","month"].includes(t.name)&&!t.closest("form")){
       if(t.name==="days" && t.value==="custom"){

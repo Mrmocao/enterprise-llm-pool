@@ -53,19 +53,21 @@ function notice(message){
   const el=$("#toast"); el.textContent=message; el.className="show";
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.className="",4000);
 }
-async function api(path,method="GET",body){
+async function api(path,method="GET",body,signal){
   const options={method,credentials:"same-origin",headers:{Accept:"application/json"},cache:"no-store"};
+  if(signal)options.signal=signal;
   if(body!==undefined){options.headers["Content-Type"]="application/json"; options.body=JSON.stringify(body);}
-  let res; try {res=await fetch("/api/"+path,options);} catch {throw new Error("无法连接服务，请检查网络后重试");}
+  let res; try {res=await fetch("/api/"+path,options);} catch(err) {if(err.name==="AbortError")throw err; throw new Error("无法连接服务，请检查网络后重试");}
   const data=await res.json().catch(()=>null);
   if(!res.ok){
     if(res.status===401 && state.me){state.me=null;showLogin();}
     const reason=data?.detail ?? data?.error?.message ?? data?.error ?? data?.message;
     throw new Error(typeof reason==="string"?reason:"请求失败（HTTP "+res.status+"）");
   }
+  if(method!=="GET")state.cache.clear();
   return data;
 }
-const state={me:null,page:"overview",data:null,days:"7",start_day:"",end_day:"",platform_id:"",studio:"",month:"",monthStudio:null,includeInactive:false,measure:"cost",rank:"studio",sort:"cost",search:"",auditFilter:"all",auditPeriod:"week",auditDay:"",opened:new Set(),seq:0};
+const state={me:null,page:"overview",data:null,days:"7",start_day:"",end_day:"",platform_id:"",studio:"",month:"",monthStudio:null,includeInactive:false,measure:"cost",rank:"studio",sort:"cost",search:"",auditFilter:"all",auditPeriod:"week",auditDay:"",opened:new Set(),seq:0,requests:new Map(),cache:new Map()};
 function query(monthly=false){
   const p=new URLSearchParams(monthly ? {section:"monthly"} : {section:state.page==="usage"?"charts":state.page,days:state.days,platform_id:state.platform_id,studio:state.studio});
   if(monthly && state.month) p.set("month",state.month);

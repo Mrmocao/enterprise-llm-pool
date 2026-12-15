@@ -40,7 +40,7 @@ function trendIcon(index,level,label) {
   return '<button type="button" class="trend-icon" data-action="identityTrend" data-level="'+level+'" data-value="'+index+'" title="查看折线图" aria-label="'+esc(label+" · 查看折线图")+'">'+ic("trend",16)+'<span>查看折线图</span></button>';
 }
 function monitorPanel() {
-  return '<section class="panel usage-monitor" aria-label="消耗趋势"><div class="panelhead"><h2>消耗趋势折线图</h2>'
+  return '<section class="panel usage-monitor" aria-label="消耗趋势"><div class="panelhead"><h2>分时用量与采集状态</h2>'
     +'<div class="monitor-tools">'+segments({day:"按天",hour:"按小时"},monitor.grain,"monitorGrain")
     +select("monitorMetric","趋势指标",Object.entries(chartMetrics),monitor.metric)+'</div></div>'
     +'<div id="monitor-body" aria-live="polite">正在读取小时汇总…</div></section>';
@@ -74,7 +74,14 @@ function plotMonitor() {
   const host=$("#monitor-body"),data=monitor.data;
   if(!host || !data)return;
   const rows=data.points, vals=rows.map(pointValue), lines=monitorLines(data);
-  const highest=Math.max(0,...lines.flatMap(line=>rows.map(p=>pointValue(line.point(p)))).filter(v=>v!==null));
+  const available=lines.flatMap(line=>rows.map(p=>pointValue(line.point(p)))).filter(v=>v!==null);
+  const dates=monitor.grain==="hour"?'<label>日期 <input type="date" name="monitorDay" value="'+data.day+'" min="'+data.first+'" max="'+data.last+'"></label>':"";
+  const meta='<div class="monitor-meta"><b>'+esc(monitor.target.label)+'</b>'+(monitor.target!==allUsage?button("查看全部","monitorReset","","link"):"")+dates+'</div>';
+  if(!available.length){
+    host.innerHTML=meta+empty("所选范围暂无可用汇总")+button("重新读取","monitorRetry");
+    return;
+  }
+  const highest=Math.max(0,...available);
   const scale=highest||1, x=i=>58+(rows.length===1?310:620*i/Math.max(1,rows.length-1)), y=v=>155-122*v/scale;
   let peak=-1;
   if(!data.compare)rows.forEach((p,i)=>{
@@ -104,10 +111,9 @@ function plotMonitor() {
     +curves+peakMarker+labels
     +'<g class="monitor-cursor" visibility="hidden" pointer-events="none"><line y1="20" y2="157"/><circle r="5"/></g>'+targets
     +'</svg><div class="monitor-tip" id="monitor-tooltip" role="tooltip" hidden></div></div>';
-  const dates=monitor.grain==="hour"?'<label>日期 <input type="date" name="monitorDay" value="'+data.day+'" min="'+data.first+'" max="'+data.last+'"></label>':"";
   const legend=data.compare?'<div class="monitor-legend">'+lines.map(l=>'<span><svg aria-hidden="true" width="25" height="8"><path d="M0 4H25" stroke="'+l.color+'" stroke-width="3" stroke-dasharray="'+(l.dash||"none")+'"/></svg>'+l.label+'</span>').join("")+'</div>':"";
   const summary=data.compare?"均值取此前 7 个自然日的同一小时":peak<0?"完整时段内暂无正增长":'最大环比增量 '+pointLabel(rows[peak])+'　+'+monitorValue(pointDiff(peak));
-  host.innerHTML='<div class="monitor-meta"><b>'+esc(monitor.target.label)+'</b>'+(monitor.target!==allUsage?button("查看全部","monitorReset","","link"):"")+dates+'</div>'
+  host.innerHTML=meta
     +legend+chart+'<div class="monitor-note"><b>'+esc(summary)+'</b><span>北京时间 · '+(monitor.grain==="day"?"点击日期查看小时":"点击时点查看用量")+'</span></div>'
     +'<p id="monitor-reading" class="hint" aria-live="polite">'+(rows.some(r=>r.status!=="complete")?"空心点为进行中或待核对时段，缺少汇总处留空。":"")+'</p>';
   setupMonitorHover(host.querySelector(".monitor-stage"),data);
@@ -123,10 +129,12 @@ async function loadMonitor() {
   if(monitor.grain==="hour" && state.page==="users")params.set("compare","true");
   const signature=state.seq+"|"+params.toString(), request=++monitor.sequence;
   if(signature===monitor.signature && monitor.data){plotMonitor();return;}
+  monitor.controller?.abort();
+  monitor.controller=new AbortController();
   host.textContent="正在读取小时汇总…";
   monitor.data=null;
   try{
-    const data=await api("usage-trend?"+params);
+    const data=await api("usage-trend?"+params,"GET",undefined,monitor.controller.signal);
     if(request!==monitor.sequence || host!==$("#monitor-body"))return;
     monitor.data=data;monitor.signature=signature;plotMonitor();
   }catch(err){
@@ -134,6 +142,7 @@ async function loadMonitor() {
   }
 }
 function resetMonitor() {
+  monitor.controller?.abort();
   monitor.target=allUsage;monitor.grain=state.page==="users"?"hour":"day";monitor.day="";monitor.data=null;monitor.sequence++;
 }
 function monitorAction(action,value,element) {
@@ -145,7 +154,7 @@ function monitorAction(action,value,element) {
     }
   }else if(action==="monitorGrain"){monitor.grain=value;}
   else if(action==="monitorReset"){monitor.target=allUsage;}
-  else if(action==="monitorRetry"){loadMonitor();return true;}
+  else if(action==="monitorRetry"){monitor.signature="";loadMonitor();return true;}
   else if(action==="identityTrend"){
     monitor.target=monitorTarget(state.data.keys[Number(value)],element.dataset.level);
   }else return false;

@@ -23,7 +23,8 @@ function openConsoleUserForm(user){
   const account=user?field("用户名",input("username",user.username,"text","readonly")):
     field("用户名",input("username","","text",'required maxlength="80" autocomplete="off"'))+
     field("初始密码（至少 12 个字符）",passwordInput("password"))+
-    field("角色",select("role","角色",[["member","普通用户"],["admin","平台管理员（全部菜单）"]],"member"));
+    field("角色",select("role","角色",[["member","普通用户"],["viewer","工作室查看者"],["admin","平台管理员（全部菜单）"]],user?.role||"member"))+
+    field("工作室（查看者必填）",input("studio",user?.studio||"","text",'maxlength="100" autocomplete="organization"'));
   const hint=user?.role==="viewer"?"数据范围限于工作室「"+user.studio+"」。":
     "普通用户可访问所选菜单的全部工作室数据，并可执行菜单内的操作。";
   drawer(user?"编辑菜单权限":"新增用户",'<form class="formgrid" data-form="'+(user?"editMenus":"createUser")+'">'+
@@ -31,6 +32,22 @@ function openConsoleUserForm(user){
     '</p><div class="menu-options">'+checks+'</div></fieldset>'+
     (user?'<p class="hint">保存后，该用户须重新登录。</p>':'')+
     '<p class="error form-error" role="alert"></p><button class="btn primary">'+(user?"保存权限":"创建用户")+'</button></form>');
+  const role=document.querySelector('#inside [name="role"]');
+  const studio=document.querySelector('#inside [name="studio"]')?.closest('label');
+  const permissions=document.querySelector('#inside .menu-permissions');
+  const sync=()=>{
+    if(!role)return;
+    const viewer=role.value==="viewer";
+    studio.hidden=!viewer;
+    role.form.elements.studio.required=viewer;
+    permissions.hidden=role.value==="admin";
+    permissions.querySelector(".hint").textContent=viewer?"仅可查看所填工作室的授权数据。":hint;
+    for(const box of permissions.querySelectorAll("input")){
+      box.disabled=viewer&&!state.data.viewer_menus.includes(box.value);
+      box.closest("label").hidden=box.disabled;
+    }
+  };
+  role?.addEventListener("change",sync); sync();
 }
 
 function openPasswordForm(){
@@ -57,6 +74,7 @@ async function submitUserForm(form){
   const data={username:values.get("username"),menus:values.getAll("menus")};
   if(creating){
     data.role=values.get("role");
+    data.studio=values.get("studio");
     data.password=values.get("password");
     if(data.role==="admin")data.menus=[];
   }
