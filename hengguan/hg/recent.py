@@ -34,7 +34,7 @@ def iso(at):
     return (at+8*ops.HOUR).isoformat(timespec="microseconds")+"+08:00"
 
 
-def recent_summary(c,owner,groups,models,confirmations,window=None):
+def recent_summary(c,owner,groups,models,confirmations,window=None,compact=False):
     # The caller has authorized the employee using member() in this transaction.
     identities=c.execute(sa.select(bindings.c.platform_id,bindings.c.kind,bindings.c.source_id)
                          .where(bindings.c.emp_no==owner)).all()
@@ -44,6 +44,8 @@ def recent_summary(c,owner,groups,models,confirmations,window=None):
         not latest_usage or latest_event["at"]>latest_usage["at"]) else (latest_usage,"usage")
     last_used=(dict(at=iso(stamp["at"]),source=source,platform_id=stamp["platform_id"],
                     source_id=stamp["source_id"]) if stamp else None)
+    if compact:
+        return dict(last_used=last_used,requests=sum(m["requests"] for m in models))
     def question(g,scope):
         return dict(text=g["text"],last=g["last"],count=g["count"],count_scope=scope,
             platform_id=g["platform"],source_id=g["event_id"],username=g["username"],api_key_name=g["api_key_name"])

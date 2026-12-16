@@ -193,11 +193,13 @@ function recentUsageView(r,periodName){
     +'</b> 次 <small>'+esc(r.first)+' — '+esc(r.last)+'</small></dd></div><div><dt>调用记录</dt><dd class="model-line"><div class="model-preview">'
     +(top||'<small>暂无调用</small>')+'</div>'+button("显示全部","activityModels","","link")+'</dd></div></dl>';
 }
-function audit(){
-  const d=state.data;
+function auditTabs(){
   const tabs={week:"本周",month:"本月",day:"单日",last:"上周复核",history:"归档历史",questions:"去重提问"};
   if(canManageMenu("audit"))tabs.raw="原始提交";
-  const periods=segments(tabs,state.auditPeriod,"auditPeriod");
+  return segments(tabs,state.auditPeriod,"auditPeriod");
+}
+function audit(){
+  const d=state.data, periods=auditTabs();
   if(["raw","questions"].includes(state.auditPeriod))return recordSearchView(periods);
   if(state.auditPeriod==="last")return lastWeekAudit(periods);
   if(state.auditPeriod==="history")return historyView(periods);
@@ -317,25 +319,25 @@ async function showTopicDetail(index){
 
 async function showActivity(empNo,offset=0){
   const seq=++activitySeq, route=state.seq, period=state.auditPeriod;
-  const path="activity/"+encodeURIComponent(empNo)+"?"+new URLSearchParams({period,start_day:state.data.first,offset});
+  const first=state.data.first;
+  const path="activity/"+encodeURIComponent(empNo)+"?"+new URLSearchParams({period,start_day:first,offset,compact:true});
   const person=state.data?.rows?.find(item=>item.emp_no===empNo);
-  if(!offset){
-    activeActivity=null;
-    drawer((person?.name||empNo)+" · 使用审计",'<p role="status">正在读取人员记录…</p>');
-    $("#dialog").scrollTop=0;
-  }
+  const identity=[person?.name||empNo,empNo,person?.studio||"待分配"].join(" · ");
+  drawer(identity,'<article class="activity-detail"><div id="activity-summary"><p role="status">正在读取人员记录…</p></div><section id="prompt-history"></section></article>');
+  $("#dialog").scrollTop=0;
+  const target=$("#activity-summary");
+  const detail=activeActivity={r:{first},owner:empNo,period};
+  Object.assign($("#inside").dataset,{owner:empNo,period});
+  void loadPromptHistory(period==="day"?"period":"all");
   let r;
   try{r=await api(path);}catch(err){
     if(seq===activitySeq&&route===state.seq&&$("#dialog").open)
-      drawer("读取人员记录失败",'<p class="error">'+esc(err.message)+'</p>'+button("重试","activityDetail",empNo));
+      target.innerHTML='<p class="error">'+esc(err.message)+'</p>'+button("重试","activityDetail",empNo);
     return;
   }
   if(seq!==activitySeq||route!==state.seq||!$("#dialog").open)return;
-  activeActivity={r,owner:empNo,period};
-  const identity=[r.person.name||empNo,empNo,r.person.studio||"待分配"].join(" · ");
-  drawer(identity,'<article class="activity-detail">'+recentUsageView(r,({day:"当日",week:"本周",month:"本月"})[period])+activityReport(r)+'<section id="prompt-history"></section></article>');
-  Object.assign($("#inside").dataset,{owner:empNo,period});
-  await loadPromptHistory(period==="day"?"period":"all");
+  detail.r=r;
+  target.innerHTML=recentUsageView(r,({day:"当日",week:"本周",month:"本月"})[period])+activityReport(r);
 
 }
 

@@ -197,6 +197,14 @@ SCHEMA = {
         "attempt_at": "最近一次通知尝试时间（UTC）",
         "processed_by": "处置异常的中控台登录名",
     }),
+    "hg_prompt_daily": ("按北京时间汇总的提问身份和出现次数", {
+        "day": "北京时间日期", "result_id": "按 Key 区分的提问结果标识",
+        "identity_hash": "跨日去重的来源身份与提问指纹", "platform_id": "来源平台",
+        "user_id": "平台用户 ID", "key_id": "平台 Key ID", "n": "当天出现次数",
+    }),
+    "hg_prompt_days": ("每日提问汇总的发布状态", {
+        "day": "北京时间日期", "ready": "当日提问是否已汇总",
+    }),
     "hg_audit_prompt_results": ("持久化去重提问，按来源身份、Key 及提问摘要汇总", {
         "id": "含 Key ID 的去重结果标识",
         "identity_hash": "平台、用户 ID、账号及 Key 名称快照与提问摘要的组合指纹",

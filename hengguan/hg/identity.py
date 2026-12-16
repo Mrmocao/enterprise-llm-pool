@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import Table, Column, String, BigInteger, select, func, and_
+from sqlalchemy import Table, Column, String, BigInteger, select, func, and_, or_, false
 from sqlalchemy.exc import IntegrityError
 
 from .auth import require_menu
@@ -57,6 +57,18 @@ def auto_match_bindings(conn, apply=True):
                          kind=change["kind"], source_id=change["source_id"], emp_no=change["emp_no"]))
     return {"changes": changes, "ambiguous": ambiguous, "unmatched": unmatched,
             "applied": apply, "applied_count": len(changes) if apply else 0}
+
+def identity_filter(conn, facts, owner):
+    """Narrow index candidates only. Keep ownership() for explicit Key overrides."""
+    rows = conn.execute(select(bindings.c.platform_id, bindings.c.kind, bindings.c.source_id)
+                        .where(bindings.c.emp_no == owner))
+    ids = {}
+    for pid, kind, sid in rows:
+        ids.setdefault((pid, kind), []).append(sid)
+    return or_(false(), *(and_(facts.c.platform_id == pid,
+        (facts.c.key_id if kind == "key" else facts.c.user_id).in_(values))
+        for (pid, kind), values in ids.items()))
+
 
 def ownership(facts):
     """Explicit Key binding takes precedence over the owning platform account."""

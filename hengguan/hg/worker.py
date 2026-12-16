@@ -17,6 +17,7 @@ from .ops import run_periodic
 from .period_audit import run_scheduled
 from .rollup import rebuild
 from .daily import rebuild as rebuild_daily
+from .prompt_daily import rebuild as rebuild_prompts
 from .source import collect, CST, list_platforms, reconcile, source_days, SourceError
 
 log = logging.getLogger("hengguan.worker")
@@ -112,6 +113,10 @@ def collection_loop(once, pool):
             rebuild_daily(engine, limit=60, time_budget=20)
         except Exception:
             log.exception("按日汇总失败，将在下一轮重试")
+        try:
+            rebuild_prompts(engine)
+        except Exception:
+            log.exception("提问按日汇总失败，将在下一轮重试")
         if last_ops is None or time.monotonic() - last_ops >= 900:
             try:
                 run_periodic()

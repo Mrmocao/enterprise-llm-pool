@@ -4,7 +4,7 @@ import json
 from datetime import timezone,timedelta
 import sqlalchemy as sa
 
-from .identity import employees, ownership
+from .identity import employees, ownership, identity_filter
 from .prompt_extract import sql_prompts as p
 from .prompt_results import results, hashed
 
@@ -32,6 +32,8 @@ def groups(c,user,owner=None,low=None,high=None,origins=False,owners=None):
     digest is SHA-256 of the exact projected UTF-8. Fetch bodies only for chosen records.
     """
     joined,emp,where=selected(user,owner,low,high)
+    if owner is not None:
+        where.append(identity_filter(c,p,owner))
     if owners is not None:
         where.append(emp.in_(owners))
     cols=(emp.label("owner"),p.c.platform_id,p.c.source_id,p.c.user_id,p.c.key_id,p.c.username,

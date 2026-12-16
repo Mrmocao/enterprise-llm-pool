@@ -15,12 +15,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 
-from . import ops, prompt_views
+from . import ops, prompt_views, prompt_daily
 from .auth import require_menu
 from .daily import overview_rows, consistent_snapshot
 from .db import metadata, engine, secret_box
-from .identity import bindings, employees, ownership
-from .rollup import read_facts
+from .identity import bindings, employees, ownership, identity_filter
 from .source import audit_events as events, usage
 from .prompt_extract import sql_prompts
 
@@ -276,6 +275,16 @@ _count_cache = OrderedDict()
 _count_lock = Lock()
 
 
+def raw_counts(c, user, low, high):
+    joined,owner,where=prompt_views.selected(user,low=low,high=high)
+    p=sql_prompts.c
+    def exact(col):
+        return sa.cast(col,sa.dialects.mysql.BINARY) if c.dialect.name=="mysql" else col
+    groups=sa.select(owner.label("owner"),sa.func.count().label("n")).select_from(joined).where(
+        *where).group_by(owner,p.platform_id,p.user_id,exact(p.username),exact(p.api_key_name),p.digest).subquery()
+    return c.execute(sa.select(groups.c.owner,sa.func.count(),sa.func.sum(groups.c.n)).group_by(groups.c.owner))
+
+
 def activity_counts(c, first, today, low, high, user, cache_key):
     if cache_key:
         with _count_lock:
@@ -285,14 +294,10 @@ def activity_counts(c, first, today, low, high, user, cache_key):
     counts = {}
     for usage_row in overview_rows(c,first,today,user,"",""):
         counts.setdefault(usage_row.emp_no,[0,0,0])[0]+=int(usage_row.requests)
-    joined,owner,where=prompt_views.selected(user,low=low,high=high)
-    p=sql_prompts.c
-    # Preserve MySQL case and trailing spaces in exact source identity buckets.
-    def exact(col):
-        return sa.cast(col,sa.dialects.mysql.BINARY) if c.dialect.name=="mysql" else col
-    groups=sa.select(owner.label("owner"),sa.func.count().label("n")).select_from(joined).where(
-        *where).group_by(owner,p.platform_id,p.user_id,exact(p.username),exact(p.api_key_name),p.digest).subquery()
-    for emp,n,events_count in c.execute(sa.select(groups.c.owner,sa.func.count(),sa.func.sum(groups.c.n)).group_by(groups.c.owner)):
+    rows = prompt_daily.counts(c, user, first, today)
+    if rows is None:
+        rows = raw_counts(c, user, low, high)
+    for emp,n,events_count in rows:
         counts.setdefault(emp,[0,0,0])[1:]=[n,int(events_count)]
     if cache_key:
         with _count_lock:
@@ -366,10 +371,10 @@ def employee_prompt(owner:str,platform_id:str,source_id:int,user=Depends(require
 
 
 def usage_by_model(c,user,owner,low,high):
-    hourly=read_facts(c,low,high)
-    j,_,where=scoped(hourly,user,low,high,owner)
-    q=sa.select(hourly.c.model,sa.func.sum(hourly.c.requests),sa.func.sum(hourly.c.tokens),
-                sa.func.sum(hourly.c.cost)).select_from(j).where(*where).group_by(hourly.c.model).order_by(hourly.c.model)
+    j,_,where=scoped(usage,user,low,high,owner)
+    where.append(identity_filter(c,usage,owner))
+    q=sa.select(usage.c.model,sa.func.count(),sa.func.sum(usage.c.tokens),
+                sa.func.sum(usage.c.cost)).select_from(j).where(*where).group_by(usage.c.model).order_by(usage.c.model)
     return [dict(model=m,requests=int(n),tokens=int(t),cost=str(cost)) for m,n,t,cost in c.execute(q)]
 
 
@@ -497,13 +502,27 @@ def archived_detail(report_id:str,refs_offset:int=Query(0,ge=0),refs_limit:int=Q
         return result
 
 
+def drawer_data(c, user, owner, period, start_day):
+    first,last,low,high=bounds(period,start_day=start_day)
+    person=member(c,user,owner)
+    models=usage_by_model(c,user,owner,low,high)
+    joined,_,where=prompt_views.selected(user,owner,low,high)
+    has_questions=c.scalar(sa.select(1).select_from(joined).where(
+        *where,identity_filter(c,sql_prompts,owner)).limit(1))
+    basis = "sql_prompts" if has_questions else ("usage" if models else "none")
+    return dict(person=person, first=first, last=last, models=models, groups=[], items=[],
+                basis=basis, saved=None)
+
+
 @router.get("/{owner}")
-def detail(owner:str,period:Period="week",offset:int=Query(0,ge=0),start_day:date|None=None,user=Depends(require_menu("audit"))):
+def detail(owner:str,period:Period="week",offset:int=Query(0,ge=0),start_day:date|None=None,
+           compact:bool=False,user=Depends(require_menu("audit"))):
     with engine.connect() as c:
-        data=report_data(c,user,owner,period,start_day)
+        consistent_snapshot(c)
+        data=(drawer_data if compact else report_data)(c,user,owner,period,start_day)
         from .recent import recent_summary
         window=(ops.local_day(data["first"]),ops.local_day(data["first"]+ops.DAY)) if period=="day" else None
-        recent=recent_summary(c,owner,data["groups"],data["models"],confirmations,window)
+        recent=recent_summary(c,owner,data["groups"],data["models"],confirmations,window,compact)
         saved=data["saved"]
         stale=False
         # A new call must not hide the most recently generated summary. Inputs
@@ -515,15 +534,16 @@ def detail(owner:str,period:Period="week",offset:int=Query(0,ge=0),start_day:dat
                 if row["basis"]==data["basis"] and saved_scope(c,row,user,ops.local_day(data["first"]),
                         ops.local_day(data["last"]+ops.DAY),mapping,models=data["models"]):
                     saved=row
-                    stale=True
+                    stale=None if compact else True
                     break
         dates=c.execute(sa.select(fragment_ranges.c.evidence_first,fragment_ranges.c.evidence_last)
                 .where(fragment_ranges.c.summary_id==saved["id"])).mappings().first() if saved and data["basis"] in ("fragments","sql_prompts") else None
         refs,total_refs=input_page(c,saved["id"],0,30) if saved else ([],0)
     groups=data["groups"]
+    extra={} if compact else dict(evidence_count=len(data["items"]),total=len(groups),offset=offset,
+        logs=[{k:v for k,v in g.items() if k!="origins"} for g in groups[offset:offset+30]])
     return dict(person=data["person"],first=data["first"],last=data["last"],models=data["models"],
-        basis=data["basis"],evidence_count=len(data["items"]),total=len(groups),offset=offset,
-        logs=[{k:v for k,v in g.items() if k!="origins"} for g in groups[offset:offset+30]],recent=recent,report=dict(model=saved["model"],state=saved["state"],topics=saved["topics"],
+        basis=data["basis"],**extra,recent=recent,report=dict(model=saved["model"],state=saved["state"],topics=saved["topics"],
             error=saved["error"],updated=(saved["updated"]+8*ops.HOUR).isoformat(timespec="seconds"),stale=stale,refs=refs,refs_total=total_refs,id=saved["id"],**(dates or dict(evidence_first=None,evidence_last=None))) if saved else None)
 
 
@@ -533,6 +553,7 @@ def calls(owner:str,period:Period="week",page:int=Query(0,ge=0),start_day:date|N
     with engine.connect() as c:
         member(c,user,owner)
         j,_,where=scoped(usage,user,low,high,owner)
+        where.append(identity_filter(c,usage,owner))
         q=sa.select(usage.c.platform_id,usage.c.source_id,usage.c.key_id,usage.c.at,
             usage.c.model,usage.c.tokens,usage.c.cost).select_from(j).where(*where).order_by(
             usage.c.at.desc(),usage.c.platform_id,usage.c.source_id.desc()).limit(31).offset(page*30)

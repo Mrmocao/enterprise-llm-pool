@@ -32,7 +32,8 @@ async function loadPage(){
     render();
     return;
   }
-  $("#app").innerHTML=heading("")+panel("正在读取数据",'<div class="skeleton-stack" role="status" aria-label="正在加载"><span></span><span></span><span></span></div>');
+  const tabs=p==="audit"?auditTabs():"";
+  $("#app").innerHTML=heading("",tabs)+panel("正在读取数据",'<div class="skeleton-stack" role="status" aria-label="正在加载"><span></span><span></span><span></span></div>');
   const periodParams=new URLSearchParams({period:state.auditPeriod,limit:20,q:auditSearch});
   if(state.auditPeriod==="day" && state.auditDay)periodParams.set("start_day",state.auditDay);
   const path=["overview","usage","users","monthly"].includes(p)?"dashboard?"+query(p==="monthly"):(p==="audit"?(state.auditPeriod==="last"?"audit?limit=20&review="+state.auditFilter:state.auditPeriod==="history"?archivePath():"activity?"+periodParams):p);
@@ -56,7 +57,7 @@ async function loadPage(){
   }catch(err){
     if(err.name==="AbortError")return;
     if(seq!==state.seq||!state.me)return;
-    $("#app").innerHTML=heading("")+panel("无法读取页面",'<p class="error">'+esc(err.message)+'</p>'+button("重试","retry"));
+    $("#app").innerHTML=heading("",tabs)+panel("无法读取页面",'<p class="error">'+esc(err.message)+'</p>'+button("重试","retry"));
   }
 }
 function render(){

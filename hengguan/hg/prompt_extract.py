@@ -84,6 +84,10 @@ def prepare_progress(conn,pid,token):
         # Revocations take effect before repopulation; never let previously selected
         # labels remain by accident after same-ID renames or a narrower scope.
         if selected:
+            from .prompt_daily import days, daily
+            # Also invalidate in-flight builds of previously unmarked days.
+            conn.execute(days.update().values(ready=False))
+            conn.execute(daily.delete().where(daily.c.platform_id == pid))
             conn.execute(sql_prompts.delete().where(sql_prompts.c.platform_id == pid))
             conn.execute(results.delete().where(results.c.platform_id == pid))
         s.upsert(conn,scopes,[{"platform_id":pid,"signature":signature}])
@@ -118,7 +122,10 @@ def sync_range(pg,conn,pid,selected,predicate,params,local_range):
     condition = (sql_prompts.c.platform_id == pid) & local_range
     # The entire range is replaced in one transaction, including rows that no
     # longer satisfy filters on a day replay.
-    changed = set(conn.scalars(sa.select(sql_prompts.c.digest).distinct().where(condition)))
+    from .prompt_daily import invalidate, OFFSET
+    previous = conn.execute(sa.select(sql_prompts.c.digest, sql_prompts.c.at).where(condition)).all()
+    changed = {row.digest for row in previous}
+    dates = {(row.at+OFFSET).date() for row in previous}
     conn.execute(sql_prompts.delete().where(condition))
     rows = []
     for record in pg.execute(extracted_query(predicate,selected), {
@@ -130,6 +137,8 @@ def sync_range(pg,conn,pid,selected,predicate,params,local_range):
     if rows:
         conn.execute(sql_prompts.insert(),rows)
         changed.update(row["digest"] for row in rows)
+        dates.update((row["at"]+OFFSET).date() for row in rows)
+    invalidate(conn, dates)
     rebuild(conn, pid, changed)
     return len(rows)
 
@@ -215,7 +224,8 @@ def main():
     args = parser.parse_args()
     s.get_platform(args.platform)
     from .prompt_results import results
-    metadata.create_all(s.engine,tables=[sql_prompts,scopes,targets,results])
+    from .prompt_daily import daily, days
+    metadata.create_all(s.engine,tables=[sql_prompts,scopes,targets,results,daily,days])
     with s.engine.begin() as conn:
         for add,pairs in ((True,args.include),(False,args.exclude)):
             for username,key in pairs:
