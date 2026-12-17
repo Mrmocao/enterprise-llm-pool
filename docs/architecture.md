@@ -46,7 +46,7 @@ v4.7.2 的采集器从 `usage_logs` 读取调用时间、Token、费用和可选
 | 环节 | 处理方式 | 实现 |
 | --- | --- | --- |
 | 网关请求审计 | Go 协调器接入原有内容审核与独立提示词审计。提示词引擎支持关闭、异步入队及同步判定。PostgreSQL 保存任务和事件，Redis 保存短期载荷。 | [协调器](../sub2api-main/backend/internal/securityaudit/coordinator.go) · [模块装配](../sub2api-main/backend/internal/securityaudit/prompt_module.go) |
-| 中控台提问提取 | 普通审计流读取角色消息或脱敏预览。SQL 提取流 `sql_prompts` 按平台和事件 ID 分批扫描，在 PostgreSQL 中提取 `full_prompt` 第一个 `\n\nYou are Codex` 分隔符前的非空文本，并过滤系统前缀。默认处理用户名和 Key 名称快照均非空的事件，显式配置组合后按组合筛选。每批在同一应用库事务中替换范围内的首段、重算受影响的去重结果并推进增量游标。正文加密保存，员工归属在查询时关联。 | [SQL 提取与范围签名](../hengguan/hg/prompt_extract.py) · [提问查询](../hengguan/hg/prompt_views.py) |
+| 中控台提问提取 | 普通审计流读取角色消息或脱敏预览。SQL 提取流 sql_prompts 按平台和事件 ID 分批扫描，在 PostgreSQL 中提取 full_prompt 分隔符前的非空文本，并过滤系统前缀，同时保存请求模型。默认处理用户名和 Key 名称快照均非空的事件，显式配置组合后按组合筛选。每批在同一应用库事务中替换范围内的首段、重算受影响的去重结果并推进增量游标。正文加密保存，员工归属在查询时关联。相同提问可能来自多个模型，查询结果合并模型名称并排序。 | [SQL 提取与范围签名](../hengguan/hg/prompt_extract.py) · [提问查询](../hengguan/hg/prompt_views.py) |
 | 员工日、周、月总结 | 有提问时按证据分组生成，有用量而无提问时采用模型调用统计，两者皆为空时记录无证据。生成器对证据脱敏，按字符预算分批调用配置的模型并验证引用。归档保存输入依据、模型和结果，相同输入指纹可复用已有结果。管理员可开启完整周、月的自动归档。 | [周期任务与归档](../hengguan/hg/period_audit.py) · [生成与引用检查](../hengguan/hg/summary_engine.py) |
 | Moderations 模拟器 | `GET /connection-info` 提供接入信息，`POST /v1/moderations` 校验 Bearer、Content-Type 和输入结构。合法样例的固定结果为 `flagged=false`。它用于联调，实际内容判定由启用的审核引擎负责。 | [内置端点](../hengguan/hg/moderation.py) · [独立服务](../sub2-audit-simulator/app.py) |
 

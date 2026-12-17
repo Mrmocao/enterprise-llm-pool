@@ -44,7 +44,7 @@ Invoke-RestMethod http://127.0.0.1:60287/health
 
 ## 数据库元数据说明维护
 
-新建中控台 MySQL 专库时，表结构自带中文 COMMENT。已有专库在部署新版后首次启动时执行迁移 v4，按表补齐空注释，并执行迁移 v5 增加 `hg_usage.duration_ms`，保留人工填写的说明。两项迁移需要专库的 ALTER 权限，请在业务低峰升级。遇到元数据锁超时，可在占锁事务结束后重新启动或运行补齐命令。
+新建中控台 MySQL 专库时，表结构自带中文 COMMENT。已有专库在部署新版后首次启动时执行迁移 v4，按表补齐空注释，执行迁移 v5 增加 `hg_usage.duration_ms`，再执行迁移 v6 增加 `hg_sql_prompts.model` 并重置提问采集游标，保留人工填写的说明。迁移需要专库的 ALTER 权限，请在业务低峰升级。v6 完成后 worker 会重新采集已有审计事件的模型名称，旧来源没有该字段时保存为空。遇到元数据锁超时，可在占锁事务结束后重新启动或运行补齐命令。
 
 在新版应用目录中可运行以下命令。第一条列出当前专库缺少的注释，第二条补齐。验收时可直接在数据库客户端执行 `SHOW FULL COLUMNS FROM hg_usage` 查看 Comment 列。
 
@@ -61,7 +61,7 @@ docker compose exec web python -m hg.schema_comments --apply
 
 1. 创建**新的**专用 MySQL 数据库，名称以 `hengguan_` 开头，字符集为 utf8mb4，排序规则为 utf8mb4_bin。仅向应用账号授予该库的建表及读写权限。MySQL 连接字符串中用户名和密码中的保留字符需要 URL 编码。
 2. 用 `python -m pip install -r requirements.txt` 安装依赖。复制 `.env.example` 为 `.env`，填写至少 12 字符的管理员密码和模拟器密钥。可将 HG_DATABASE_URL 留空，登录后通过网页配置 MySQL。运行 `python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"` 得到新的 `HG_SECRET_KEY`，用于加密来源连接密码。配置应存放于受限目录或宿主机密钥管理系统。
-3. 执行启动脚本，或者在能够访问两个数据库的 Docker 宿主运行 `docker compose up --build -d`。首次启动创建应用表、运行 v2 员工用量索引升级，并在 `hg_migrations` 登记版本。升级到包含短窗指标的版本时还会执行 v5，为 `hg_usage` 增加可空的 `duration_ms` 字段。Compose 默认监听 0.0.0.0:60287，可在 .env 设置 HG_LISTEN_ADDRESS=127.0.0.1 限制为本机，企业网络访问时由 TLS 反向代理提供入口，将 `HG_SECURE_COOKIE=1` 并保留原始 Host。4.6.2 已实测原生启动及 Compose 构建、健康检查与重建。
+3. 执行启动脚本，或者在能够访问两个数据库的 Docker 宿主运行 `docker compose up --build -d`。首次启动创建应用表、运行 v2 员工用量索引升级，并在 `hg_migrations` 登记版本。升级到包含短窗指标的版本时还会执行 v5，为 `hg_usage` 增加可空的 `duration_ms` 字段。升级到模型展示版本时执行 v6，为 `hg_sql_prompts` 增加可空的 `model` 字段并从头补采审计提问。Compose 默认监听 0.0.0.0:60287，可在 .env 设置 HG_LISTEN_ADDRESS=127.0.0.1 限制为本机，企业网络访问时由 TLS 反向代理提供入口，将 `HG_SECURE_COOKIE=1` 并保留原始 Host。4.6.2 已实测原生启动及 Compose 构建、健康检查与重建。
 4. 在「平台管理」新增 PostgreSQL 来源，优先用具有 SELECT 权限的专用源账号和 `sslmode=verify-full`。在 PostgreSQL 内网环境可按实际证书配置选择连接模式。服务以只读事务检查 users、api_keys、groups、usage_logs 和审计表。暂停后历史数据仍可查询。
 5. 首次完整回补执行 `python -m hg.backfill 平台ID`。可选 `--priority-month 2026-09`。中断后原命令重跑，会跳过已核对的完整日期，按平台与事实 ID 去重。worker 约每分钟续采，跨天核对昨日，并滚动复查较早日期。按月查看覆盖日期、已核对天数及未识别用量。
 6. 接入已有专库后，使用该库原有的管理员登录，在「管理 → 用户管理」核对账号。新建空库可使用部署时配置的初始管理员。
@@ -82,7 +82,7 @@ docker compose exec web python -m hg.schema_comments --apply
 
 内容审计的人员列表每次加载 20 人。Web 启动时在应用库自动创建 `hg_prompt_daily` 和 `hg_prompt_days`，需要建表权限。worker 从今天向前补齐最近 60 天，每轮最多处理 8 天。首次升级或补采后，未完成汇总的日期仍按明细计算，首轮查询可能较慢。可按北京时间日期查看 `hg_prompt_days.ready`，1 表示该日已完成。列表统计缓存最长 90 秒，改绑会重新匹配归属；来源筛选变化会使对应日期重新标记为待汇总。
 
-周、月统计按当前员工归属对跨日提问指纹再次去重。人员详情和提问历史并行加载，提问预览每页 30 条。人员详情的首屏只读取员工、用量模型和是否存在提问，历史证据在分页或展开时读取。升级后在「版本与更新」核对运行提交，刷新已打开的页面，再对比本周、本月、员工详情和提问翻页的耗时。改绑员工后，已发布的每日汇总仍会在查询时按最新归属过滤，worker 后续会补建受影响日期。
+周、月统计按当前员工归属对跨日提问指纹再次去重。人员详情和提问历史并行加载，提问预览每页 30 条。人员详情的首屏只读取员工、用量模型和是否存在提问，历史证据在分页或展开时读取。去重提问会显示其来源模型，多个模型产生相同提问时合并显示并按名称排序，旧记录没有模型时显示“未知”。升级后在「版本与更新」核对运行提交，刷新已打开的页面，再对比本周、本月、员工详情和提问翻页的耗时。改绑员工后，已发布的每日汇总仍会在查询时按最新归属过滤，worker 后续会补建受影响日期。
 
 在「工作室归属」新增员工，将平台账号或单个 Key 绑定到工号。同一来源的显式 Key 绑定优先。上传 UTF-8 的「工号,工作室」CSV 后预览，整批确认时重新校验。最新归属即时重算历史。Key 昵称来自 api_keys.name，疑似密钥的昵称会隐藏。数据库记录保留平台 ID、账号 ID、Key ID。账号展示使用匿名编号。
 

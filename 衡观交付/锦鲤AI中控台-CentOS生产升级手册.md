@@ -109,7 +109,7 @@ zcat "$BACKUP/console.sql.gz" | awk '/CREATE TABLE.*hg_migrations/{seen=1} END{e
 
 ## 4. 先切 Web，确认原库，再启 worker
 
-Web 启动时会自动建表并检查索引迁移。v4.7.2 首次启动还会补齐 MySQL 专库的表和字段注释，并执行 v5 迁移增加 `hg_usage.duration_ms`。升级前确认应用账号在该库有 ALTER 权限。首次迁移可能耗时，期间观察 `"${NEW_DC[@]}" logs --tail=80 web`。下面的检查从容器内部读取健康接口，避免代理缓存或 DNS 指向旧机造成误判。
+Web 启动时会自动建表并检查索引迁移。v4.7.2 首次启动还会补齐 MySQL 专库的表和字段注释，并执行 v5、v6 迁移，分别增加 `hg_usage.duration_ms` 和 `hg_sql_prompts.model`。v6 会重置提问采集游标，让 worker 重新读取已有审计事件的模型名称。升级前确认应用账号在该库有 ALTER 权限。首次迁移可能耗时，期间观察 `"${NEW_DC[@]}" logs --tail=80 web`。下面的检查从容器内部读取健康接口，避免代理缓存或 DNS 指向旧机造成误判。
 
 ```bash
 "${NEW_DC[@]}" up -d --no-deps --no-build web
@@ -141,12 +141,15 @@ from hg.db import engine
 from sqlalchemy import inspect
 with engine.connect() as c:
     versions = {row[0] for row in c.exec_driver_sql("SELECT version FROM hg_migrations")}
-    columns = {row["name"]: row for row in inspect(c).get_columns("hg_usage")}
-if not {4, 5}.issubset(versions):
+    usage_columns = {row["name"]: row for row in inspect(c).get_columns("hg_usage")}
+    prompt_columns = {row["name"]: row for row in inspect(c).get_columns("hg_sql_prompts")}
+if not {4, 5, 6}.issubset(versions):
     raise SystemExit(f"迁移版本不完整: {sorted(versions)}")
-if "duration_ms" not in columns or not columns["duration_ms"]["nullable"]:
+if "duration_ms" not in usage_columns or not usage_columns["duration_ms"]["nullable"]:
     raise SystemExit("hg_usage.duration_ms 缺失或不是可空字段")
-print("已核对 v4、v5 迁移和 duration_ms 字段")
+if "model" not in prompt_columns or not prompt_columns["model"]["nullable"]:
+    raise SystemExit("hg_sql_prompts.model 缺失或不是可空字段")
+print("已核对 v4、v5、v6 迁移和模型字段")
 PY
 ```
 
@@ -168,6 +171,7 @@ PY
 | 登录与菜单授权 | 原管理员可打开「管理 → 用户管理」。用已有工作室查看者抽查同一月份，确认只看见本工作室数据。用仅获「月度报告」的普通测试账号核对跨工作室月报，并直接访问 `/api/consoleUsers` 确认返回 403。 |
 | 未识别身份处理入口 | 用管理员账号打开「用户与 API Key → 处理未识别」，核对当前筛选范围与数据。有待处理条目时打开「绑定员工」，核对平台、Key 或账号 ID 以及可选员工后关闭窗口即可完成只读验收。当前范围无条目时应显示空状态。 |
 | 提问采集与查询 | 使用「版本与更新」中的运行提交核对目标修订。同为 4.7.2 的提交可以包含不同的采集规则。管理员选一条用户名、Key 名称和正文符合规则的源事件，在「原始提交」按平台和日期核对，再在「去重提问」按同一组名称查询首次、最近出现时间和次数。若该平台配置了采集组合，样本须在清单内。 |
+| 提问模型展示 | 在「去重提问」展开一条记录，核对模型名称。相同提问由多个模型产生时应合并显示并按名称排序，旧源没有模型字段时显示“未知”。 |
 | Sub2 审计探测 | 在实际 Sub2 节点配置页填写从 Sub2 可达的中控台 Base URL、模型 `Qwen/Qwen3Guard-Gen-0.6B` 和本实例有效的 Guard 凭据，执行「测试连接」。 |
 | Sub2 审计实际调用 | 从 Sub2 同一网络入口，用下方两个请求验收，随后走一条正常的合成业务请求并核对 Sub2 审计记录。模型列表命中就可能通过连接测试，因此还要验证 POST 路径。 |
 
