@@ -144,7 +144,7 @@ def test_evidence_generation_scope_review_and_retry(db, monkeypatch):
             key_id=2,at=ops.local_day(WEEK)+ops.DAY,**ops.extract_prompt([dict(role="user",content="列出负责人")])))
         q=ops.extract_prompt([dict(role="user",content="列出负责人")])
         conn.execute(sql_prompts.insert().values(platform_id="A",source_id=9,user_id=1,key_id=2,username="staff",api_key_name="Test",
-            at=ops.local_day(WEEK)+ops.DAY,text=q["text"],digest=q["digest"]))
+            model="claude-test",at=ops.local_day(WEEK)+ops.DAY,text=q["text"],digest=q["digest"]))
         backfill_local(conn)
     new = client.get("/api/audit/P1").json()
     assert new["status"] == "pending" and new["evidence"][1]["count"] == 2

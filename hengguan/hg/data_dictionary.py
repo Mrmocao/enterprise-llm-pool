@@ -28,6 +28,7 @@ SCHEMA = {
         "key_id": "来源平台 API Key ID（api_keys.id）",
         "username": "事件记录的用户名快照",
         "api_key_name": "事件记录的 API Key 名称快照",
+        "model": "事件记录的请求模型名称，历史或旧源无值时为空",
         "at": "审计事件创建时间（UTC）",
         "text": "从 full_prompt 按 Codex 分隔符提取并过滤的用户提问，密文存储",
         "digest": "提取后提问内容的 SHA-256 摘要",

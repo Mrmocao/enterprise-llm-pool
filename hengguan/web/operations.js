@@ -184,6 +184,10 @@ function auditTime(value){
 function rankedActivityModels(models){
   return [...models].sort((a,b)=>num(b.requests)-num(a.requests)||String(a.model).localeCompare(String(b.model),"zh-CN"));
 }
+function promptModels(row){
+  const models=Array.isArray(row?.models)?row.models.filter(Boolean):[];
+  return models.length?models.join("、"):"未知";
+}
 function recentUsageView(r,periodName){
   const last=r.recent?.last_used;
   const models=rankedActivityModels(r.models||[]);
@@ -225,7 +229,7 @@ async function loadPromptHistory(scope="all",offset=0){
     detail.promptRows=result.rows;
     const rows=result.rows.map((row,i)=>'<article class="prompt-history-row">'
       +'<button type="button" class="history-expander" data-action="promptExpand" data-value="'+i+'" aria-expanded="false"><time>'+esc(auditTime(row.last_used).slice(0,10))+'</time>'
-      +'<span class="prompt-preview">'+esc(row.user_prompt)+'</span><small>'+fmt(row.used_times)+' 次</small><span aria-hidden="true">⌄</span></button>'
+      +'<span class="prompt-preview">'+esc(row.user_prompt)+'</span><small>模型：'+esc(promptModels(row))+' · '+fmt(row.used_times)+' 次</small><span aria-hidden="true">⌄</span></button>'
       +'<div class="history-record" hidden></div></article>');
     const previous=offset>0?button("上一页提问","promptPage",Math.max(0,offset-result.limit)):"";
     const next=offset+result.rows.length<result.total?button("下一页提问","promptPage",offset+result.limit):"";
@@ -253,7 +257,7 @@ async function expandPrompt(element,index){
       text=(await api(path)).user_prompt;
     }
     if(!panel.isConnected)return;
-    const attrs=[["用户 ID",row.user_id],["用户名",row.username||"—"],["API Key 名称",row.api_key_name||"—"],["首次出现",auditTime(row.first_used)],["末次出现",auditTime(row.last_used)],["重复次数",fmt(row.used_times)]];
+    const attrs=[["用户 ID",row.user_id],["用户名",row.username||"—"],["API Key 名称",row.api_key_name||"—"],["模型",promptModels(row)],["首次出现",auditTime(row.first_used)],["末次出现",auditTime(row.last_used)],["重复次数",fmt(row.used_times)]];
     panel.innerHTML='<dl class="history-attrs">'+attrs.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+esc(v)+'</dd></div>').join("")+'</dl><p class="prompt-full">'+esc(text)+'</p>';
     panel.dataset.loaded="true";
   }catch(err){panel.textContent=err.message;}

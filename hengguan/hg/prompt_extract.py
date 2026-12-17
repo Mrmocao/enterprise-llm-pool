@@ -43,6 +43,10 @@ sql_prompts = sa.Table("hg_sql_prompts", metadata,
     sa.Column("source_id", sa.BigInteger, primary_key=True, autoincrement=False),
     sa.Column("user_id", sa.BigInteger), sa.Column("key_id", sa.BigInteger),
     sa.Column("username", sa.String(255)), sa.Column("api_key_name", sa.String(255)),
+    # The audit event stores the requested model alongside the prompt snapshot.
+    # Keep this nullable so existing installations and older source schemas can
+    # continue ingesting while they are being upgraded.
+    sa.Column("model", sa.String(255)),
     sa.Column("at", sa.DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql"), nullable=False),
     sa.Column("text", EncryptedPrompt(), nullable=False), sa.Column("digest", sa.String(64), nullable=False),
     sa.Index("ix_hgsp_key_at","platform_id","key_id","at"),
@@ -97,17 +101,19 @@ def prepare_progress(conn,pid,token):
     return state,selected
 
 
-def extracted_query(predicate, selected):
+def extracted_query(predicate, selected, model_available=True):
     """Only the eligible prefix leaves PostgreSQL; the original transcript stays on the source."""
     pair_filter = """AND EXISTS (SELECT 1 FROM unnest(%(selected_users)s::text[],%(selected_keys)s::text[])
                       AS chosen(username,key_name) WHERE chosen.username=e.username_snapshot
                       AND chosen.key_name=e.api_key_name_snapshot)""" if selected else """AND NULLIF(BTRIM(e.username_snapshot), '') IS NOT NULL
                      AND NULLIF(BTRIM(e.api_key_name_snapshot), '') IS NOT NULL"""
+    model = "e.model" if model_available else "NULL"
     return f"""
       SELECT id AS source_id, user_id, api_key_id AS key_id,
-             username_snapshot AS username, api_key_name_snapshot AS api_key_name, created_at AS at,
+             username_snapshot AS username, api_key_name_snapshot AS api_key_name, model, created_at AS at,
              user_prompt AS text
         FROM (SELECT e.id,e.user_id,e.api_key_id,e.username_snapshot,e.api_key_name_snapshot,e.created_at,
+                     {model} AS model,
                      NULLIF(BTRIM(SPLIT_PART(e.full_prompt, %(sep)s, 1)), '') AS user_prompt
                 FROM public.prompt_audit_events e
                WHERE {predicate}
@@ -117,7 +123,7 @@ def extracted_query(predicate, selected):
        WHERE user_prompt !~* %(excluded)s ORDER BY id"""
 
 
-def sync_range(pg,conn,pid,selected,predicate,params,local_range):
+def sync_range(pg,conn,pid,selected,predicate,params,local_range,model_available=True):
     from .prompt_results import rebuild
     condition = (sql_prompts.c.platform_id == pid) & local_range
     # The entire range is replaced in one transaction, including rows that no
@@ -128,11 +134,11 @@ def sync_range(pg,conn,pid,selected,predicate,params,local_range):
     dates = {(row.at+OFFSET).date() for row in previous}
     conn.execute(sql_prompts.delete().where(condition))
     rows = []
-    for record in pg.execute(extracted_query(predicate,selected), {
+    for record in pg.execute(extracted_query(predicate,selected,model_available), {
         **params, "sep":SEPARATOR, "excluded":EXCLUDED,
         "selected_users":[name for name,_ in selected],"selected_keys":[key for _,key in selected]}):
         text = record["text"]
-        rows.append({**record, "at":record["at"].astimezone(timezone.utc).replace(tzinfo=None),
+        rows.append({**record, "model":record.get("model") or "", "at":record["at"].astimezone(timezone.utc).replace(tzinfo=None),
                      "platform_id":pid, "digest":hashlib.sha256(text.encode("utf-8")).hexdigest()})
     if rows:
         conn.execute(sql_prompts.insert(),rows)
@@ -175,7 +181,8 @@ def ingest(pg,pid,token,schema,*,day=None,batch_size=1000,max_batches=None):
         with s.engine.begin() as conn:
             s.heartbeat(conn,pid,token)
             matched += sync_range(pg,conn,pid,selected,
-                "e.id > %(after)s AND e.id <= %(until)s"+dates,params,local)
+                "e.id > %(after)s AND e.id <= %(until)s"+dates,params,local,
+                "model" in schema.get("prompt_audit_events", {}))
             if not day:
                 water=window["water"].astimezone(timezone.utc).replace(tzinfo=None)
                 state.update(cursor=until,watermark=max(water,state["watermark"] or water),updated_at=s.now())

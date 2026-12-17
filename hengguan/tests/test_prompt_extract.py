@@ -36,14 +36,14 @@ class Pg:
         if n==2:
             return []
         return Results([dict(source_id=n,user_id=7,key_id=8,username="测试用户",api_key_name="测试昵称",
-            at=self.when,text=self.text)])
+            model="gpt-test",at=self.when,text=self.text)])
 
 
 def test_encrypted_extraction_and_resume(monkeypatch,tmp_path):
     engine=sa.create_engine("sqlite:///"+str(tmp_path/"test.db"))
     monkeypatch.setattr(source,"engine",engine)
     source.metadata.create_all(engine)
-    schema={"prompt_audit_events":dict.fromkeys(extract.REQUIRED,"text")}
+    schema={"prompt_audit_events":{**dict.fromkeys(extract.REQUIRED,"text"),"model":"text"}}
     pg=Pg()
     pid=source.save_platform(dict(id="dev",name="test",enabled=True))
     with engine.begin() as conn:
@@ -61,6 +61,7 @@ def test_encrypted_extraction_and_resume(monkeypatch,tmp_path):
             assert cipher.startswith("gAAAA") and pg.text not in cipher
             row=c.execute(sa.select(extract.sql_prompts)).mappings().one()
             assert row["text"]==pg.text
+            assert row["model"]=="gpt-test"
             assert row["digest"]==hashlib.sha256(pg.text.encode("utf8")).hexdigest()
             assert row["at"].microsecond==191919
         pg.crash=False

@@ -66,6 +66,23 @@ def test_activity_pages_and_global_search(state,monkeypatch):
     assert client.get(path+"&limit=20&q=E2").json()["rows"]==[]
 
 
+def test_prompt_history_combines_models_for_one_deduplicated_question(state):
+    db,_,client,_=state
+    text="校对发布计划"
+    digest=hashlib.sha256(text.encode()).hexdigest()
+    with db.begin() as c:
+        c.execute(sql_prompts.insert(), [
+            dict(platform_id="A",source_id=22,user_id=1,key_id=2,at=ops.local_day(date(2026,11,16))+ops.HOUR,
+                 username="员工",api_key_name="A",model="gpt-4o",text=text,digest=digest),
+            dict(platform_id="A",source_id=23,user_id=1,key_id=2,at=ops.local_day(date(2026,11,16))+2*ops.HOUR,
+                 username="员工",api_key_name="A",model="claude-3-7-sonnet",text=text,digest=digest),
+        ])
+    result=client.get("/api/activity/E1/prompts",params={"period":"week","start_day":"2026-11-16"}).json()
+    row=next(item for item in result["rows"] if item["user_prompt"]==text)
+    assert row["used_times"]==3
+    assert row["models"]==["claude-3-7-sonnet","gpt-4o"]
+
+
 def test_schedule_and_archive(state,monkeypatch):
     db,cfg,client,app=state
     calls=[]

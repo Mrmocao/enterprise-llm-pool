@@ -19,7 +19,7 @@ migrations = sa.Table("hg_migrations", metadata,sa.Column("version",sa.Integer,p
                       sa.Column("applied",sa.DateTime,nullable=False))
 
 def migrate():
-    from .source import upsert
+    from .source import upsert, progress
     metadata.create_all(engine)
     with engine.begin() as c:
         if not c.execute(sa.select(migrations.c.version).where(migrations.c.version==1)).first():
@@ -53,6 +53,23 @@ def migrate():
                 c.exec_driver_sql("ALTER TABLE hg_usage ADD COLUMN duration_ms BIGINT NULL")
                 duration_added = True
             upsert(c, migrations, [dict(version=5, applied=auth.now())])
+    model_added = False
+    with engine.begin() as c:
+        if not c.scalar(sa.select(migrations.c.version).where(migrations.c.version == 6)):
+            columns = {column["name"] for column in sa.inspect(c).get_columns("hg_sql_prompts")}
+            if "model" not in columns:
+                c.exec_driver_sql("ALTER TABLE hg_sql_prompts ADD COLUMN model VARCHAR(255) NULL")
+                model_added = True
+            # Existing prompt rows were collected before model capture existed.
+            # Rewind this stream so the next scheduled/source collection fills
+            # the nullable model values from prompt_audit_events.model.
+            c.execute(progress.update().where(progress.c.stream == "sql_prompts")
+                      .values(cursor=0, watermark=None, status="idle"))
+            upsert(c, migrations, [dict(version=6, applied=auth.now())])
+    if model_added and engine.dialect.name == "mysql":
+        from .schema_comments import synchronize
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+            synchronize(c, metadata, apply=True)
     if duration_added and engine.dialect.name == "mysql":
         from .schema_comments import synchronize
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:

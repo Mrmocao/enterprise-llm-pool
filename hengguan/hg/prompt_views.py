@@ -37,7 +37,7 @@ def groups(c,user,owner=None,low=None,high=None,origins=False,owners=None):
     if owners is not None:
         where.append(emp.in_(owners))
     cols=(emp.label("owner"),p.c.platform_id,p.c.source_id,p.c.user_id,p.c.key_id,p.c.username,
-          p.c.api_key_name,p.c.digest,p.c.at)
+          p.c.api_key_name,p.c.model,p.c.digest,p.c.at)
     rows=c.execute(sa.select(*cols).select_from(joined).where(*where))
     unique={}
     for r in rows:
@@ -46,8 +46,11 @@ def groups(c,user,owner=None,low=None,high=None,origins=False,owners=None):
         if g is None:
             g=unique[key]=dict(owner=r.owner,platform=r.platform_id,user_id=r.user_id,username=r.username,
                 api_key_name=r.api_key_name,digest=r.digest,event_id=r.source_id,count=0,first=r.at,last=r.at)
+            g["models"] = set()
             if origins:
                 g["origins"]=[]
+        if r.model:
+            g["models"].add(r.model)
         g["count"]+=1
         if origins:
             g["origins"].append([r.platform_id,r.source_id])
@@ -57,6 +60,7 @@ def groups(c,user,owner=None,low=None,high=None,origins=False,owners=None):
     result=sorted(unique.values(),key=lambda r:(r["last"],r["platform"],r["event_id"]),reverse=True)
     for r in result:
         r["first"],r["last"]=iso(r["first"]),iso(r["last"])
+        r["models"] = sorted(r["models"], key=lambda value: value.casefold())
         if origins:
             r["origins"].sort()
     return result
@@ -83,11 +87,11 @@ def identity(g):
 def public(g):
     return dict(platform_id=g["platform"],user_id=g["user_id"],username=g["username"],api_key_name=g["api_key_name"],
         user_prompt=g["text"],first_used=g["first"],last_used=g["last"],used_times=g["count"],
-        source_id=g["event_id"],has_more_text=g.get("has_more_text",False))
+        source_id=g["event_id"],models=g.get("models",[]),has_more_text=g.get("has_more_text",False))
 
 
 def single(c,user,owner,platform_id,event_id):
     joined,_,where=selected(user,owner)
-    return c.execute(sa.select(p.c.text.label("user_prompt"),p.c.username,p.c.api_key_name,p.c.user_id,
+    return c.execute(sa.select(p.c.text.label("user_prompt"),p.c.username,p.c.api_key_name,p.c.user_id,p.c.model,
         p.c.source_id,p.c.platform_id).select_from(joined).where(*where,p.c.platform_id==platform_id,
         p.c.source_id==event_id)).mappings().first()
