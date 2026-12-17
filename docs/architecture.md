@@ -37,6 +37,12 @@ v4.7.2 的采集器从 `usage_logs` 读取调用时间、Token、费用和可选
 
 ## 提示词审计、周期总结与模拟器
 
+### 审计人员列表的汇总与详情读取
+
+`prompt_extract` 每次替换某个平台的提问范围时，会把旧记录和新记录涉及的北京时间日期标记为未完成。worker 通过 `prompt_daily.rebuild` 从今天向前处理最多 60 天，每轮最多发布 8 天。`hg_prompt_daily` 保存日期、来源身份、Key 和当天次数，`hg_prompt_days.ready` 表示该日期是否可以直接用于列表统计。未完成日期会与实时明细合并，因此补采期间仍能看到结果。员工归属在读取时重新解析，改绑不会留下旧员工的列表计数。
+
+内容审计人员列表先返回每页 20 人和请求、去重提问、摘要状态，再按人员打开详情。详情首个请求使用轻量模式读取人员、周期内模型用量和是否存在提问，历史提问预览另行按每页 30 条加载。详情和提问预览可以并行请求，浏览器使用请求序号丢弃已过期响应。完整正文仍在用户展开单条记录时读取，避免首屏解密整批正文。[日汇总](../hengguan/hg/prompt_daily.py) · [审计周期查询](../hengguan/hg/period_audit.py) · [前端加载](../hengguan/web/operations.js)
+
 | 环节 | 处理方式 | 实现 |
 | --- | --- | --- |
 | 网关请求审计 | Go 协调器接入原有内容审核与独立提示词审计。提示词引擎支持关闭、异步入队及同步判定。PostgreSQL 保存任务和事件，Redis 保存短期载荷。 | [协调器](../sub2api-main/backend/internal/securityaudit/coordinator.go) · [模块装配](../sub2api-main/backend/internal/securityaudit/prompt_module.go) |
